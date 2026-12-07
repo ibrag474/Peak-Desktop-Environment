@@ -417,21 +417,34 @@
     color-scheme: env(-moz-content-preferred-color-scheme);
   }
 
-  .workspace-titlebar {
+  &[workspace] {
+    position: relative;
+  }
+
+  .workspace-titlebar,
+  .workspace-resize-frame {
     display: none;
   }
 
   :root:not([inDOMFullscreen]) &[workspace] > [workspace-panel] {
+    --workspace-min-width: 240px;
+    --workspace-min-height: 120px;
+    --workspace-used-width: min(100%, max(var(--workspace-min-width), var(--workspace-width, 62%)));
+    --workspace-used-height: min(100%, max(var(--workspace-min-height), var(--workspace-height, 65%)));
+    --workspace-resize-edge: 6px;
+    --workspace-resize-corner: 12px;
+
     -moz-subtree-hidden-only-visually: 0;
     position: absolute;
-    inset-block-start: var(--workspace-y, var(--workspace-start-y));
-    inset-inline-start: var(--workspace-x, var(--workspace-start-x));
-    inline-size: 62%;
-    block-size: 65%;
+    inset-block-start: min(var(--workspace-y, var(--workspace-start-y)), 100% - var(--workspace-used-height));
+    inset-inline-start: min(var(--workspace-x, var(--workspace-start-x)), 100% - var(--workspace-used-width));
+    inline-size: var(--workspace-used-width);
+    block-size: var(--workspace-used-height);
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     overflow: clip;
+    padding: var(--workspace-resize-edge);
     border: var(--border-width) solid var(--border-color);
     border-radius: var(--border-radius-medium);
     background: var(--toolbar-background-color);
@@ -491,6 +504,89 @@
         block-size: var(--icon-size);
         background-color: currentColor;
         mask: url("chrome://global/skin/icons/close.svg") center / contain no-repeat;
+      }
+    }
+
+    > .workspace-resize-frame {
+      display: block;
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .workspace-resize-handle {
+      position: absolute;
+      pointer-events: auto;
+      touch-action: none;
+
+      &[data-direction="n"],
+      &[data-direction="s"] {
+        inset-inline: var(--workspace-resize-corner);
+        block-size: var(--workspace-resize-edge);
+        cursor: ns-resize;
+      }
+
+      &[data-direction="e"],
+      &[data-direction="w"] {
+        inset-block: var(--workspace-resize-corner);
+        inline-size: var(--workspace-resize-edge);
+        cursor: ew-resize;
+      }
+
+      &[data-direction^="n"] {
+        top: 0;
+      }
+
+      &[data-direction^="s"] {
+        bottom: 0;
+      }
+
+      &[data-direction$="w"] {
+        left: 0;
+      }
+
+      &[data-direction$="e"] {
+        right: 0;
+      }
+
+      &[data-direction="nw"],
+      &[data-direction="ne"],
+      &[data-direction="sw"],
+      &[data-direction="se"] {
+        inline-size: var(--workspace-resize-corner);
+        block-size: var(--workspace-resize-corner);
+        /* Keep the grip in the frame and away from the title and scrollbars. */
+        clip-path: polygon(
+          0 0,
+          100% 0,
+          100% var(--workspace-resize-edge),
+          var(--workspace-resize-edge) var(--workspace-resize-edge),
+          var(--workspace-resize-edge) 100%,
+          0 100%
+        );
+      }
+
+      &[data-direction="nw"],
+      &[data-direction="se"] {
+        cursor: nwse-resize;
+      }
+
+      &[data-direction="ne"],
+      &[data-direction="sw"] {
+        cursor: nesw-resize;
+      }
+
+      &[data-direction="ne"] {
+        scale: -1 1;
+      }
+
+      &[data-direction="sw"] {
+        scale: 1 -1;
+      }
+
+      &[data-direction="se"] {
+        scale: -1;
       }
     }
   }

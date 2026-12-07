@@ -370,3 +370,169 @@ add_task(async function test_WorkspacePanelActivationAndDrag() {
     await SpecialPowers.popPrefEnv();
   }
 });
+
+add_task(async function test_WorkspacePanelResize() {
+  const win = await BrowserTestUtils.openNewBrowserWindow();
+  const tabbrowser = win.gBrowser;
+  const deck = tabbrowser.tabpanels;
+  const first = tabbrowser.selectedTab;
+  const url = "https://example.com/";
+  const loaded = BrowserTestUtils.browserLoaded(
+    first.linkedBrowser,
+    false,
+    url
+  );
+  BrowserTestUtils.startLoadingURIString(first.linkedBrowser, url);
+
+  const assertNear = (actual, expected, message) => {
+    Assert.lessOrEqual(Math.abs(actual - expected), 1, message);
+  };
+  const assertRect = (actual, expected, message) => {
+    for (const property of ["left", "top", "width", "height"]) {
+      assertNear(
+        actual[property],
+        expected[property],
+        `${message} (${property})`
+      );
+    }
+  };
+  const resizeBrowser = async (width, height) => {
+    win.resizeTo(width, height);
+    await TestUtils.waitForCondition(
+      () =>
+        Math.abs(win.outerWidth - width) <= 1 &&
+        Math.abs(win.outerHeight - height) <= 1,
+      "The outer browser reaches the requested size"
+    );
+  };
+
+  try {
+    await loaded;
+    await resizeBrowser(900, 700);
+    const second = await BrowserTestUtils.openNewForegroundTab(
+      tabbrowser,
+      "data:text/html,<!doctype html><title>Second page</title>"
+    );
+    const panel = tabbrowser.getPanel(first.linkedBrowser);
+    const otherPanel = tabbrowser.getPanel(second.linkedBrowser);
+    const otherRect = otherPanel.getBoundingClientRect();
+    const viewportWidth = () =>
+      SpecialPowers.spawn(first.linkedBrowser, [], () => content.innerWidth);
+
+    const pointerId = win.windowUtils.DEFAULT_MOUSE_POINTER_ID;
+    const dragHandle = async (direction, offsetX, offsetY, move) => {
+      const handle = panel.querySelector(`[data-direction="${direction}"]`);
+      const { left, top } = handle.getBoundingClientRect();
+      const x = left + offsetX;
+      const y = top + offsetY;
+      Assert.equal(win.document.elementFromPoint(x, y), handle, "Hit the grip");
+      EventUtils.synthesizeMouseAtPoint(x, y, { type: "mousedown" }, win);
+      let endX = x;
+      let endY = y;
+      try {
+        Assert.ok(
+          handle.hasPointerCapture(pointerId),
+          "The grip captures the pointer"
+        );
+        await move((clientX, clientY) => {
+          endX = clientX;
+          endY = clientY;
+          EventUtils.synthesizeMouseAtPoint(
+            endX,
+            endY,
+            { type: "mousemove" },
+            win
+          );
+        }, x, y);
+      } finally {
+        EventUtils.synthesizeMouseAtPoint(endX, endY, { type: "mouseup" }, win);
+      }
+      Assert.ok(!handle.hasPointerCapture(pointerId), "Release ends resizing");
+    };
+
+    const start = panel.getBoundingClientRect();
+    const startViewportWidth = await viewportWidth();
+    await dragHandle("w", 3, 80, async (move, x, y) => {
+      move(x - 24, y);
+      Assert.equal(
+        tabbrowser.selectedTab,
+        first,
+        "Resizing raises the rear tab"
+      );
+      await TestUtils.waitForCondition(
+        async () => (await viewportWidth()) == startViewportWidth + 24,
+        "The page viewport resizes while the grip is held"
+      );
+    });
+    const wider = panel.getBoundingClientRect();
+    assertNear(wider.width, start.width + 24, "The west edge changes width");
+    assertNear(wider.right, start.right, "The east edge stays fixed");
+    assertNear(wider.height, start.height, "The height stays fixed");
+    assertRect(
+      otherPanel.getBoundingClientRect(),
+      otherRect,
+      "The other tab keeps its geometry"
+    );
+
+    await dragHandle("nw", 8, 3, move =>
+      move(wider.right - 10, wider.bottom - 10)
+    );
+    const smallest = panel.getBoundingClientRect();
+    assertNear(smallest.width, 240, "The corner stops at the minimum width");
+    assertNear(smallest.height, 120, "The corner stops at the minimum height");
+    assertNear(smallest.right, wider.right, "The right edge stays fixed");
+    assertNear(smallest.bottom, wider.bottom, "The bottom edge stays fixed");
+
+    const bounds = deck.getBoundingClientRect();
+    await dragHandle("se", 4, 9, move =>
+      move(bounds.right - 1, bounds.bottom - 1)
+    );
+    const expanded = panel.getBoundingClientRect();
+    assertNear(expanded.right, bounds.right, "The east edge stops at the workspace");
+    assertNear(expanded.bottom, bounds.bottom, "The south edge stops at the workspace");
+    assertNear(expanded.left, smallest.left, "The left edge stays fixed");
+    assertNear(expanded.top, smallest.top, "The top edge stays fixed");
+
+    await dragHandle("nw", 8, 3, move => move(bounds.left + 1, bounds.top + 1));
+    const preferred = panel.getBoundingClientRect();
+    const { outerWidth, outerHeight } = win;
+    win.resizeTo(outerWidth - 150, outerHeight - 150);
+    await TestUtils.waitForCondition(() => {
+      const { width, height } = deck.getBoundingClientRect();
+      return width < preferred.width && height < preferred.height;
+    }, "The workspace shrinks below the preferred size");
+    const fitted = panel.getBoundingClientRect();
+    const smallerBounds = deck.getBoundingClientRect();
+    assertRect(fitted, smallerBounds, "The rectangle fits the smaller workspace");
+    await resizeBrowser(outerWidth, outerHeight);
+    assertRect(
+      panel.getBoundingClientRect(),
+      preferred,
+      "Growing the workspace restores the rectangle"
+    );
+
+    await BrowserTestUtils.switchTab(tabbrowser, second);
+    await tabbrowser.prepareDiscardBrowser(first);
+    Assert.ok(tabbrowser.discardBrowser(first), "Unload the resized tab");
+    const placeholder = [...deck.querySelectorAll("[workspace-panel]")].find(
+      element => element != otherPanel
+    );
+    assertRect(
+      placeholder.getBoundingClientRect(),
+      preferred,
+      "The placeholder keeps the rectangle"
+    );
+    const restored = BrowserTestUtils.waitForEvent(first, "SSTabRestored");
+    await BrowserTestUtils.switchTab(tabbrowser, () => {
+      placeholder.querySelector(".workspace-title").click();
+    });
+    await restored;
+    assertRect(
+      tabbrowser.getPanel(first.linkedBrowser).getBoundingClientRect(),
+      preferred,
+      "The restored panel keeps the rectangle"
+    );
+  } finally {
+    await BrowserTestUtils.closeWindow(win);
+  }
+});
