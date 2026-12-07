@@ -10132,8 +10132,12 @@ export class Tabbrowser {
       );
       panel.toggleAttribute("workspace-panel", !tab.hidden);
       panel.prepend(entry.titleBar);
+      panel.appendChild(entry.resizeFrame);
       browser?.addEventListener("focus", entry.activate);
       Object.assign(entry, { browser, panel, active: false });
+      if (entry.geometry) {
+        this.#applyWorkspaceGeometry(entry);
+      }
       if (
         browser &&
         !tab.hidden &&
@@ -10147,6 +10151,8 @@ export class Tabbrowser {
 
   #detachWorkspacePanel(entry) {
     entry.browser?.removeEventListener("focus", entry.activate);
+    entry.cancelResize();
+    entry.resizeFrame.remove();
     entry.titleBar.remove();
     if (!entry.browser) {
       entry.panel.remove();
@@ -10158,6 +10164,8 @@ export class Tabbrowser {
       "--workspace-start-y",
       "--workspace-x",
       "--workspace-y",
+      "--workspace-width",
+      "--workspace-height",
       "--workspace-z",
     ]) {
       entry.panel.style.removeProperty(property);
@@ -10210,12 +10218,12 @@ export class Tabbrowser {
     }
     const active = show && !this.document.hidden;
     for (const [tab, entry] of this.#workspaceTabs) {
+      const visible = active && !tab.hidden && !tab.closing;
+      if (!visible) {
+        entry.cancelResize();
+      }
       if (entry.browser) {
-        this.#setWorkspaceTabActivity(
-          tab,
-          entry,
-          active && !tab.hidden && !tab.closing
-        );
+        this.#setWorkspaceTabActivity(tab, entry, visible);
       }
     }
   }
@@ -10250,6 +10258,136 @@ export class Tabbrowser {
         browser.docShellIsActive = this.shouldActivateDocShell(browser);
       }
     }
+  }
+
+  #applyWorkspaceGeometry({ panel, geometry }) {
+    for (const [property, value] of Object.entries(geometry)) {
+      panel.style.setProperty(`--workspace-${property}`, `${value}px`);
+    }
+  }
+
+  #addWorkspaceResizeHandles(entry, focusBrowser) {
+    const html = "http://www.w3.org/1999/xhtml";
+    const frame = this.document.createElementNS(html, "div");
+    frame.className = "workspace-resize-frame";
+    frame.setAttribute("aria-hidden", "true");
+    for (const direction of ["n", "ne", "e", "se", "s", "sw", "w", "nw"]) {
+      const handle = this.document.createElementNS(html, "div");
+      handle.className = "workspace-resize-handle";
+      handle.dataset.direction = direction;
+      frame.appendChild(handle);
+    }
+    entry.resizeFrame = frame;
+
+    let resize;
+    frame.addEventListener("pointerdown", event => {
+      const handle = event.target;
+      const direction = handle.dataset.direction;
+      if (event.button != 0 || !event.isPrimary || resize || !direction) {
+        return;
+      }
+
+      event.preventDefault();
+      focusBrowser();
+      const bounds = this.tabpanels.getBoundingClientRect();
+      const rect = entry.panel.getBoundingClientRect();
+      const style = this.documentGlobal.getComputedStyle(entry.panel);
+      const rtl = style.direction == "rtl";
+      resize = {
+        handle,
+        id: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        direction,
+        bounds,
+        rect,
+        rtl,
+        minWidth: Math.min(
+          bounds.width,
+          parseFloat(style.getPropertyValue("--workspace-min-width"))
+        ),
+        minHeight: Math.min(
+          bounds.height,
+          parseFloat(style.getPropertyValue("--workspace-min-height"))
+        ),
+        geometry: entry.geometry ?? {
+          x: rtl ? bounds.right - rect.right : rect.left - bounds.left,
+          y: rect.top - bounds.top,
+          width: rect.width,
+          height: rect.height,
+        },
+      };
+      handle.setPointerCapture(resize.id);
+    });
+
+    frame.addEventListener("pointermove", event => {
+      if (event.pointerId != resize?.id) {
+        return;
+      }
+
+      const { bounds, rect, direction, rtl, minWidth, minHeight } = resize;
+      const deltaX = event.clientX - resize.startX;
+      const deltaY = event.clientY - resize.startY;
+      const geometry = { ...resize.geometry };
+
+      if (deltaX && /[ew]/.test(direction)) {
+        let { left, right } = rect;
+        if (direction.includes("w")) {
+          left = Math.max(
+            bounds.left,
+            Math.min(left + deltaX, right - minWidth)
+          );
+        } else {
+          right = Math.min(
+            bounds.right,
+            Math.max(right + deltaX, left + minWidth)
+          );
+        }
+        geometry.x = rtl ? bounds.right - right : left - bounds.left;
+        geometry.width = right - left;
+      }
+
+      if (deltaY && /[ns]/.test(direction)) {
+        let { top, bottom } = rect;
+        if (direction.includes("n")) {
+          top = Math.max(
+            bounds.top,
+            Math.min(top + deltaY, bottom - minHeight)
+          );
+        } else {
+          bottom = Math.min(
+            bounds.bottom,
+            Math.max(bottom + deltaY, top + minHeight)
+          );
+        }
+        geometry.y = top - bounds.top;
+        geometry.height = bottom - top;
+      }
+
+      const previous = entry.geometry ?? resize.geometry;
+      if (Object.keys(geometry).some(key => geometry[key] != previous[key])) {
+        entry.geometry = geometry;
+        this.#applyWorkspaceGeometry(entry);
+      }
+    });
+
+    entry.cancelResize = () => {
+      if (resize) {
+        const { handle, id } = resize;
+        resize = null;
+        if (handle.hasPointerCapture(id)) {
+          handle.releasePointerCapture(id);
+        }
+      }
+    };
+    const endResize = event => {
+      if (event.pointerId == resize?.id) {
+        entry.cancelResize();
+      }
+    };
+    frame.addEventListener("pointerup", endResize);
+    frame.addEventListener("pointercancel", endResize);
+    frame.addEventListener("lostpointercapture", endResize);
   }
 
   #createWorkspaceTitleBar(tab) {
@@ -10325,6 +10463,16 @@ export class Tabbrowser {
       const x = Math.max(0, Math.min(event.clientX - drag.offsetX, drag.maxX));
       const y = Math.max(0, Math.min(event.clientY - drag.offsetY, drag.maxY));
       const inlineStart = drag.rtl ? drag.maxX - x : x;
+      if (entry.geometry) {
+        if (drag.maxX > 0) {
+          entry.geometry.x = inlineStart;
+        }
+        if (drag.maxY > 0) {
+          entry.geometry.y = y;
+        }
+        this.#applyWorkspaceGeometry(entry);
+        return;
+      }
       const { panel } = entry;
       panel.style.setProperty(
         "--workspace-x",
@@ -10347,6 +10495,7 @@ export class Tabbrowser {
     title.addEventListener("pointercancel", endDrag);
     title.addEventListener("lostpointercapture", endDrag);
 
+    this.#addWorkspaceResizeHandles(entry, focusBrowser);
     return entry;
   }
 
