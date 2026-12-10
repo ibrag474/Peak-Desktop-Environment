@@ -87,7 +87,9 @@
       --tab-margin-block: 4px;
 
       @media -moz-pref("sidebar.verticalTabs") {
-        --tab-margin-block: 2px;
+        &:not([workspace-window]) {
+          --tab-margin-block: 2px;
+        }
       }
     }
   }
@@ -134,12 +136,14 @@
   --tab-group-label-text-dark: var(--color-gray-100);
 
   @media -moz-pref("sidebar.verticalTabs") {
-    --tab-min-height: max(32px, calc(var(--tab-label-line-height) * 1em));
-    --tab-margin-block: var(--tab-margin-block-vertical);
-    --tab-padding-inline: var(--tab-padding-inline-vertical);
+    &:not([workspace-window]) {
+      --tab-min-height: max(32px, calc(var(--tab-label-line-height) * 1em));
+      --tab-margin-block: var(--tab-margin-block-vertical);
+      --tab-padding-inline: var(--tab-padding-inline-vertical);
 
-    &[uidensity="compact"] {
-      --tab-margin-inline-inner: 7px;
+      &[uidensity="compact"] {
+        --tab-margin-inline-inner: 7px;
+      }
     }
   }
 
@@ -152,7 +156,9 @@
       --tab-margin-inline-inner: 9px;
 
       @media -moz-pref("sidebar.verticalTabs") and (not (-moz-overlay-scrollbars)) {
-        --tab-collapsed-scrollbar-extra: 2px;
+        &:not([workspace-window]) {
+          --tab-collapsed-scrollbar-extra: 2px;
+        }
       }
     }
 

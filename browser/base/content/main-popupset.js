@@ -232,8 +232,12 @@ document.addEventListener(
             let popup = event.target.parentElement;
             let tabGroupId = getContextTabGroupId(popup);
             let tabGroup = gBrowser.getTabGroupById(tabGroupId);
+            let sourceBrowser = tabGroup.documentGlobal.gBrowser;
+            if (sourceBrowser.workspaceEnabled) {
+              break;
+            }
             let source = getGroupsListSource(popup);
-            tabGroup.documentGlobal.gBrowser.replaceGroupWithWindow(tabGroup, {
+            sourceBrowser.replaceGroupWithWindow(tabGroup, {
               metricsContext: lazy.TabMetrics.userTriggeredContext(source),
             });
           }
@@ -742,14 +746,12 @@ document.addEventListener(
             "#open-tab-group-context-menu_moveToThisWindow"
           ).disabled = tabGroupIsInThisWindow;
 
-          // Disable "Move Group to New Window" menu option for tab groups
-          // that are the only things in their respective window.
-          let groupAloneInWindow =
-            tabGroup.tabs.length ==
-            tabGroup.documentGlobal.gBrowser.openTabs.length;
+          let sourceBrowser = tabGroup.documentGlobal.gBrowser;
           event.target.querySelector(
             "#open-tab-group-context-menu_moveToNewWindow"
-          ).disabled = groupAloneInWindow;
+          ).disabled =
+            sourceBrowser.workspaceEnabled ||
+            tabGroup.tabs.length == sourceBrowser.openTabs.length;
 
           // Only show "Share Group" when content sharing is enabled.
           event.target.querySelector(

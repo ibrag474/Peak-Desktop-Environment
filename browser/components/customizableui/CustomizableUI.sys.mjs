@@ -250,19 +250,6 @@ XPCOMUtils.defineLazyPreferenceGetter(
 
 XPCOMUtils.defineLazyPreferenceGetter(
   lazy,
-  "verticalTabsPref",
-  "sidebar.verticalTabs",
-  false,
-  (pref, oldVal, newVal) => {
-    lazy.log.debug(
-      `sidebar.verticalTabs change handler, calling updateTabStripOrientation with value: ${newVal}, gCurrentVerticalTabs: ${gCurrentVerticalTabs}`
-    );
-    CustomizableUIInternal.updateTabStripOrientation();
-  }
-);
-
-XPCOMUtils.defineLazyPreferenceGetter(
-  lazy,
   "horizontalPlacementsPref",
   kPrefCustomizationHorizontalTabstrip,
   ""
@@ -5785,7 +5772,8 @@ export var CustomizableUI = {
   },
 
   get verticalTabsEnabled() {
-    return lazy.verticalTabsPref;
+    // Peak workspaces use the horizontal tab strip regardless of the saved preference.
+    return false;
   },
 
   /**

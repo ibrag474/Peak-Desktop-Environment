@@ -20,6 +20,124 @@ async function assertContentActiveElement(browser, selector, message) {
   });
 }
 
+add_task(async function test_WorkspaceBottomTabs() {
+  await SpecialPowers.pushPrefEnv({
+    set: [
+      ["browser.startup.page", 0],
+      ["sidebar.verticalTabs", true],
+    ],
+  });
+  const win = await BrowserTestUtils.openNewBrowserWindow();
+  const { document, gBrowser: tabbrowser } = win;
+  const strip = document.getElementById("TabsToolbar");
+  const bottomIsVisible = () => {
+    const { bottom, height, left, right } = strip.getBoundingClientRect();
+    return (
+      height > 0 &&
+      Math.abs(bottom - win.innerHeight) < 1 &&
+      left === 0 &&
+      Math.abs(right - win.innerWidth) < 1
+    );
+  };
+
+  try {
+    const first = tabbrowser.selectedTab;
+    Assert.equal(tabbrowser.visibleTabs.length, 1, "The workspace has one tab");
+    Assert.ok(bottomIsVisible(), "A single tab has a full-width bottom strip");
+    Assert.ok(strip.contains(first), "The tab is in the horizontal strip");
+    Assert.ok(!tabbrowser.tabContainer.verticalMode, "Tabs stay horizontal");
+    Assert.ok(
+      Services.prefs.getBoolPref("sidebar.verticalTabs"),
+      "The saved vertical tabs preference is preserved"
+    );
+    for (const id of ["tabs-newtab-button", "new-tab-button"]) {
+      Assert.equal(
+        document.getElementById(id).getBoundingClientRect().height,
+        0,
+        "The bottom strip has no new-tab button"
+      );
+    }
+    const newTab = document.getElementById("workspace-new-tab-button");
+    Assert.ok(
+      newTab.closest("#nav-bar") && newTab.getBoundingClientRect().height > 0,
+      "The new-tab button is visible next to the address bar"
+    );
+
+    const second = await BrowserTestUtils.openNewForegroundTab(
+      tabbrowser,
+      "data:text/html,<!doctype html><title>Second page</title>"
+    );
+    await BrowserTestUtils.switchTab(tabbrowser, first);
+    const frontPanel = tabbrowser.getPanel(first.linkedBrowser);
+    const rearPanel = tabbrowser.getPanel(second.linkedBrowser);
+    const title = frontPanel.querySelector(".workspace-title");
+    const { left, top } = title.getBoundingClientRect();
+    EventUtils.synthesizeMouseAtPoint(
+      left + 8,
+      top + 8,
+      { type: "mousedown" },
+      win
+    );
+    for (const type of ["mousemove", "mouseup"]) {
+      EventUtils.synthesizeMouseAtPoint(8, win.innerHeight - 2, { type }, win);
+    }
+    const panelRect = frontPanel.getBoundingClientRect();
+    const tabRect = second.getBoundingClientRect();
+    const x =
+      (Math.max(tabRect.left, panelRect.left) +
+        Math.min(tabRect.right, panelRect.right)) /
+      2;
+    const y = tabRect.top + tabRect.height / 2;
+    Assert.ok(
+      x > panelRect.left &&
+        x < panelRect.right &&
+        y > panelRect.top &&
+        y < panelRect.bottom,
+      "The front panel extends behind the second tab"
+    );
+    Assert.equal(document.elementFromPoint(x, y)?.closest("tab"), second);
+    await BrowserTestUtils.switchTab(tabbrowser, () => {
+      EventUtils.synthesizeMouseAtPoint(x, y, {}, win);
+    });
+    Assert.equal(
+      tabbrowser.selectedTab,
+      second,
+      "Clicking the bottom tab selects it"
+    );
+    Assert.greater(
+      Number(win.getComputedStyle(rearPanel).zIndex),
+      Number(win.getComputedStyle(frontPanel).zIndex),
+      "The selected panel rises to the front"
+    );
+
+    const browser = second.linkedBrowser;
+    browser.focus();
+    const root = document.documentElement;
+    await SpecialPowers.spawn(browser, [], async () => {
+      content.document.notifyUserGestureActivation();
+      await content.document.documentElement.requestFullscreen();
+    });
+    await TestUtils.waitForCondition(() =>
+      root.hasAttribute("inDOMFullscreen")
+    );
+    Assert.equal(
+      win.getComputedStyle(strip).visibility,
+      "collapse",
+      "Page fullscreen hides the bottom strip"
+    );
+    await SpecialPowers.spawn(browser, [], () =>
+      content.document.exitFullscreen()
+    );
+    await TestUtils.waitForCondition(
+      () => !root.hasAttribute("inDOMFullscreen")
+    );
+    Assert.ok(bottomIsVisible(), "Exiting page fullscreen restores the strip");
+  } finally {
+    await BrowserTestUtils.closeWindow(win);
+    await SpecialPowers.popPrefEnv();
+  }
+});
+
 add_task(async function test_WorkspacePanelActivationAndDrag() {
   await SpecialPowers.pushPrefEnv({
     set: [
@@ -230,13 +348,20 @@ add_task(async function test_WorkspacePanelActivationAndDrag() {
         fullscreen,
         "F11 toggles browser fullscreen"
       );
+      const strip = win.document.getElementById("TabsToolbar");
+      Assert.equal(
+        win.getComputedStyle(strip).visibility,
+        "visible",
+        "The bottom strip stays visible on entering and exiting F11"
+      );
+      Assert.less(
+        Math.abs(strip.getBoundingClientRect().bottom - win.innerHeight),
+        1,
+        "The tab strip stays at the bottom"
+      );
       await assertLive();
     }
 
-    Assert.ok(
-      win.document.getElementById("TabsToolbar").collapsed,
-      "The regular horizontal tab selector is hidden"
-    );
     const opened = BrowserTestUtils.waitForEvent(
       tabbrowser.tabContainer,
       "TabOpen"
@@ -352,9 +477,7 @@ add_task(async function test_WorkspacePanelActivationAndDrag() {
 
     await SpecialPowers.pushPrefEnv({ set: [["sidebar.verticalTabs", true]] });
     try {
-      await TestUtils.waitForCondition(
-        () => tabbrowser.tabContainer.verticalMode
-      );
+      Assert.ok(!tabbrowser.tabContainer.verticalMode, "Tabs stay horizontal");
       Assert.equal(
         win.document.getElementById("vertical-tabs").getBoundingClientRect()
           .width,
@@ -434,16 +557,20 @@ add_task(async function test_WorkspacePanelResize() {
           handle.hasPointerCapture(pointerId),
           "The grip captures the pointer"
         );
-        await move((clientX, clientY) => {
-          endX = clientX;
-          endY = clientY;
-          EventUtils.synthesizeMouseAtPoint(
-            endX,
-            endY,
-            { type: "mousemove" },
-            win
-          );
-        }, x, y);
+        await move(
+          (clientX, clientY) => {
+            endX = clientX;
+            endY = clientY;
+            EventUtils.synthesizeMouseAtPoint(
+              endX,
+              endY,
+              { type: "mousemove" },
+              win
+            );
+          },
+          x,
+          y
+        );
       } finally {
         EventUtils.synthesizeMouseAtPoint(endX, endY, { type: "mouseup" }, win);
       }
@@ -488,8 +615,16 @@ add_task(async function test_WorkspacePanelResize() {
       move(bounds.right - 1, bounds.bottom - 1)
     );
     const expanded = panel.getBoundingClientRect();
-    assertNear(expanded.right, bounds.right, "The east edge stops at the workspace");
-    assertNear(expanded.bottom, bounds.bottom, "The south edge stops at the workspace");
+    assertNear(
+      expanded.right,
+      bounds.right,
+      "The east edge stops at the workspace"
+    );
+    assertNear(
+      expanded.bottom,
+      bounds.bottom,
+      "The south edge stops at the workspace"
+    );
     assertNear(expanded.left, smallest.left, "The left edge stays fixed");
     assertNear(expanded.top, smallest.top, "The top edge stays fixed");
 
@@ -503,7 +638,11 @@ add_task(async function test_WorkspacePanelResize() {
     }, "The workspace shrinks below the preferred size");
     const fitted = panel.getBoundingClientRect();
     const smallerBounds = deck.getBoundingClientRect();
-    assertRect(fitted, smallerBounds, "The rectangle fits the smaller workspace");
+    assertRect(
+      fitted,
+      smallerBounds,
+      "The rectangle fits the smaller workspace"
+    );
     await resizeBrowser(outerWidth, outerHeight);
     assertRect(
       panel.getBoundingClientRect(),

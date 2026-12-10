@@ -820,6 +820,7 @@ class OpenTabsContextMenu extends MozLitElement {
           : null}
         <panel-item
           @click=${this.moveTabsToWindow}
+          ?disabled=${browserWindow.gBrowser.workspaceEnabled}
           data-l10n-id="fxviewtabrow-move-tab-window"
           data-l10n-attrs="accesskey"
         ></panel-item>

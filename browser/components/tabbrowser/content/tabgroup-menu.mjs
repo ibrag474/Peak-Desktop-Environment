@@ -485,6 +485,9 @@ export class MozTabbrowserTabGroupMenu extends MozXULElement {
     this.#commandButtons.moveGroupToNewWindow.addEventListener(
       "command",
       () => {
+        if (gBrowser.workspaceEnabled) {
+          return;
+        }
         gBrowser.replaceGroupWithWindow(this.activeGroup, {
           metricsContext: gBrowser.TabMetrics.userTriggeredContext(
             gBrowser.TabMetrics.METRIC_SOURCE.TAB_GROUP_MENU
@@ -953,7 +956,9 @@ export class MozTabbrowserTabGroupMenu extends MozXULElement {
     });
     /** @type {MozToolbarbutton} */ (
       document.getElementById("tabGroupEditor_moveGroupToNewWindow")
-    ).disabled = gBrowser.openTabs.length == this.activeGroup?.tabs.length;
+    ).disabled =
+      gBrowser.workspaceEnabled ||
+      gBrowser.openTabs.length == this.activeGroup?.tabs.length;
     let linkCount = this.#getGroupLinks(this.activeGroup).length;
     document.l10n.setAttributes(
       this.#commandButtons.copyAllLinks,

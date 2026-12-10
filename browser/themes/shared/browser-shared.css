@@ -221,6 +221,10 @@ body {
   appearance: none;
   z-index: var(--browser-area-z-index-toolbox);
 
+  :root[workspace-window] & {
+    z-index: calc(var(--browser-area-z-index-sidebar-expand-on-hover) + 1);
+  }
+
   &[fullscreenShouldAnimate] {
     transition: 0.8s margin-top ease-out;
   }
@@ -246,6 +250,13 @@ body {
     /* Variables defined in browser-colors.css will be updated to use design tokens, see bug 1952566. */
     /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
     border-bottom-color: var(--chrome-content-separator-color);
+
+    :root[workspace-window] & {
+      /* Keep the fixed tab strip relative to the viewport during menu bar reveal. */
+      position: relative;
+      /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens -- Cocoa supplies the live menu bar offset. */
+      inset-block-start: var(--fullscreen-menubar-shift);
+    }
   }
 
   /* Mini window: the toolbar is pinned to the top of the window and slides in/out
@@ -599,6 +610,37 @@ body {
 #nav-bar {
   /* Edge padding is specific to the window layout and shouldn't change if underlying token sizes change. */
   --toolbar-edge-padding: 4px;
+}
+
+#TabsToolbar {
+  :root[workspace-window] & {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: 0;
+
+    @media not (forced-colors) {
+      --tab-text-color: var(--color-gray-0);
+      --tab-text-color-hover: var(--tab-text-color);
+
+      /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens -- Peak's workspace tab strip color. */
+      background-color: #191919;
+      color: var(--tab-text-color);
+    }
+
+    > :is(
+      .titlebar-spacer,
+      .titlebar-buttonbox-container,
+      .private-browsing-indicator-with-label,
+      .private-browsing-indicator-button,
+      .content-analysis-indicator
+    ) {
+      display: none;
+    }
+
+    :is(#new-tab-button, #tabs-newtab-button) {
+      display: none;
+    }
+  }
 }
 
 /* There are no titlebar spacers or window controls before the tabs. Maximized
