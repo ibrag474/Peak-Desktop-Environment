@@ -3,53 +3,18 @@
 
 "use strict";
 
-// Only macOS leaves the position of a window detached from fullscreen unset.
-// Other platforms need the drop position to select the destination screen.
-
-/**
- * Drags aTab out of the tab strip and returns the properties that would have
- * been passed to the new window, without opening one.
- *
- * @param {MozTabbrowserTab} aTab
- * @returns {object}
- */
-async function detachTabWithoutOpeningWindow(aTab) {
-  await BrowserTestUtils.allTabOpenAnimationsFinished(window);
-  let props;
-  let originalFn = gBrowser.replaceTabsWithWindow;
-  gBrowser.replaceTabsWithWindow = (contextTab, options) => {
-    props = options;
-    return null;
-  };
-  try {
-    await EventUtils.synthesizePlainDragAndDrop({
-      srcElement: aTab,
-      // destElement is null because tab detaching happens due to a
-      // drag'n'drop on an invalid drop target.
-      destElement: null,
-      // Don't move horizontally because that could cause a tab move
-      // animation, and there's code to prevent a tab detaching if the dragged
-      // tab is released while the animation is running.
-      stepX: 0,
-      stepY: 100,
-    });
-  } finally {
-    gBrowser.replaceTabsWithWindow = originalFn;
-  }
-  return props;
-}
-
 async function toggleFullScreen() {
-  let fullScreenToggled = BrowserTestUtils.waitForEvent(window, "fullscreen");
+  let toggled = BrowserTestUtils.waitForEvent(window, "fullscreen");
   document.getElementById("View:FullScreen").doCommand();
-  await fullScreenToggled;
+  await toggled;
 }
 
 add_setup(async function () {
   await SpecialPowers.pushPrefEnv({
-    // Keep the tab strip visible in fullscreen so that we can drag a tab out
-    // of it.
-    set: [["browser.fullscreen.autohide", false]],
+    set: [
+      ["browser.fullscreen.autohide", false],
+      ["browser.tabs.allowTabDetach", true],
+    ],
   });
   registerCleanupFunction(async () => {
     if (window.fullScreen) {
@@ -58,52 +23,78 @@ add_setup(async function () {
   });
 });
 
-add_task(async function test_detach_from_normal_window() {
-  let tab = await BrowserTestUtils.openNewForegroundTab(
-    gBrowser,
-    "about:blank"
-  );
-
-  let props = await detachTabWithoutOpeningWindow(tab);
-  ok(props, "The tab was detached");
-  ok(Number.isFinite(props.screenX), "The drop position was passed along");
-  ok(Number.isFinite(props.screenY), "The drop position was passed along");
-  ok(
-    !props.suppressinitialfullscreen,
-    "The new window doesn't need to suppress its initial fullscreen"
-  );
-
-  BrowserTestUtils.removeTab(tab);
-});
-
-add_task(async function test_detach_from_fullscreen_window() {
-  let tab = await BrowserTestUtils.openNewForegroundTab(
-    gBrowser,
-    "about:blank"
-  );
-
-  await toggleFullScreen();
-  ok(window.fullScreen, "The window is in fullscreen");
-
-  let props = await detachTabWithoutOpeningWindow(tab);
-  ok(props, "The tab was detached");
-  if (AppConstants.platform == "macosx") {
-    ok(
-      !("screenX" in props) && !("screenY" in props),
-      "The new window picks its own position"
-    );
-    is(
-      props.suppressinitialfullscreen,
-      1,
-      "The new window doesn't enter fullscreen on its initial show"
-    );
-  } else {
-    ok(Number.isFinite(props.screenX), "The drop position was passed along");
-    ok(Number.isFinite(props.screenY), "The drop position was passed along");
+add_task(
+  async function test_workspace_tabs_cannot_be_dragged_to_a_new_window() {
+    await BrowserTestUtils.withNewTab("about:blank", async browser => {
+      const tab = gBrowser.getTabForBrowser(browser);
+      await BrowserTestUtils.allTabOpenAnimationsFinished(window);
+      const original = gBrowser.replaceTabsWithWindow;
+      let detachAttempts = 0;
+      gBrowser.replaceTabsWithWindow = () => {
+        detachAttempts++;
+        return null;
+      };
+      try {
+        for (const fullscreen of [false, true]) {
+          if (fullscreen) {
+            await toggleFullScreen();
+          }
+          Assert.equal(
+            window.fullScreen,
+            fullscreen,
+            "Expected fullscreen state"
+          );
+          await EventUtils.synthesizePlainDragAndDrop({
+            srcElement: tab,
+            destElement: null,
+            stepX: 0,
+            stepY: -100,
+          });
+          Assert.equal(
+            detachAttempts,
+            0,
+            "Dragging off the strip cannot detach"
+          );
+          Assert.equal(
+            tab.linkedBrowser,
+            browser,
+            "The tab stays in its workspace"
+          );
+        }
+      } finally {
+        gBrowser.replaceTabsWithWindow = original;
+        if (window.fullScreen) {
+          await toggleFullScreen();
+        }
+      }
+    });
   }
+);
 
-  await toggleFullScreen();
-  ok(!window.fullScreen, "The window left fullscreen");
+add_task(async function test_workspace_move_to_new_window_commands() {
+  await BrowserTestUtils.withNewTab("about:blank", async browser => {
+    const tab = gBrowser.getTabForBrowser(browser);
+    const menu = await openTabContextMenu(tab);
+    Assert.ok(
+      document.getElementById("context_openTabInWindow").disabled,
+      "Move Tab to New Window is disabled"
+    );
+    await closeTabContextMenu(menu);
+    Assert.equal(
+      gBrowser.replaceTabsWithWindow(tab),
+      null,
+      "The detach command is blocked"
+    );
 
-  BrowserTestUtils.removeTab(tab);
+    const group = gBrowser.addTabGroup([tab]);
+    const editor = document.getElementById("tab-group-editor");
+    const shown = BrowserTestUtils.waitForPopupEvent(editor.panel, "shown");
+    editor.openEditModal(group);
+    await shown;
+    Assert.ok(
+      document.getElementById("tabGroupEditor_moveGroupToNewWindow").disabled,
+      "Move Group to New Window is disabled"
+    );
+    await closeTabContextMenu(editor.panel);
+  });
 });

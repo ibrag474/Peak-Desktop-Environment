@@ -8426,6 +8426,10 @@ export class Tabbrowser {
    *   Key-value pairs that will be serialized into the features string.
    */
   replaceTabsWithWindow(contextTab, options = {}) {
+    if (this.workspaceEnabled) {
+      return null;
+    }
+
     if (Tabbrowser.isTabGroupLabel(contextTab)) {
       // TODO bug 1967937: Pass contextTab.group instead.
       return this.replaceTabWithWindow(contextTab, options);

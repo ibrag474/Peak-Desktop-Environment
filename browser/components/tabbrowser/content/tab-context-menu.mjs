@@ -1011,6 +1011,7 @@ export const TabContextMenu = {
       (isFirstTab || splitAtStart) && allSelectedTabsAdjacent;
 
     menuItemById("context_openTabInWindow").disabled =
+      gBrowser.workspaceEnabled ||
       this.contextTab.hasAttribute("customizemode") ||
       gBrowser.visibleTabs.length == 1;
 

@@ -684,6 +684,7 @@ export class TabDragAndDrop {
     if (
       dt.mozUserCancelled ||
       dt.dropEffect != "none" ||
+      gBrowser.workspaceEnabled ||
       !Services.prefs.getBoolPref("browser.tabs.allowTabDetach") ||
       this._tabbrowserTabs._isCustomizing
     ) {

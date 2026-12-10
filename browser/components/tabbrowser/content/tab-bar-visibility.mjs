@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/* global CustomTitlebar, gBrowser, gNavToolbox */
+/* global BrowserHandler, CustomTitlebar, gBrowser, gNavToolbox */
 
 export const TabBarVisibility = {
   _initialUpdateDone: false,
@@ -19,9 +19,8 @@ export const TabBarVisibility = {
     // assume only a single tab is loading.
     let hasSingleTab = !gBrowser || gBrowser.visibleTabs.length == 1;
 
-    // To prevent tabs being lost, hiding the tabs toolbar should only work
-    // when only a single tab is visible or tabs are displayed elsewhere.
-    let hideTabsToolbar = hasWorkspace || (isSingleTabWindow && hasSingleTab);
+    // Hide the strip for kiosk mode and single-tab popups, taskbar tabs, and mini windows.
+    let hideTabsToolbar = hasWorkspace ? BrowserHandler.kiosk : hasSingleTab;
 
     // We only want a non-customized titlebar for popups. It should not be the
     // case, but if a popup window contains more than one tab we re-enable
@@ -34,11 +33,13 @@ export const TabBarVisibility = {
       document.getElementById("TabsToolbar")
     );
 
-    gNavToolbox.toggleAttribute("tabs-hidden", hideTabsToolbar);
+    let tabsAtTop = !hasWorkspace && !hideTabsToolbar;
+    gNavToolbox.toggleAttribute("tabs-hidden", !tabsAtTop);
+    tabsToolbar.classList.toggle("browser-titlebar", !hasWorkspace);
     // Should the nav-bar and the toolbars underneath it look and function like
-    // a titlebar? When the tabs toolbar is hidden they form the top edge of the
+    // a titlebar? When the tabs toolbar isn't at the top they form the top edge of the
     // window, so they share the titlebar's background and inactive styling.
-    let isTitlebar = CustomTitlebar.enabled && hideTabsToolbar;
+    let isTitlebar = CustomTitlebar.enabled && !tabsAtTop;
     for (let id of ["nav-bar", "PersonalToolbar"]) {
       document
         .getElementById(id)
