@@ -719,6 +719,10 @@ export class TabDragAndDrop {
           crossAxisStart = window.screenX;
           crossAxisEnd = window.mozInnerScreenX + rect.left + 1.5 * rect.width;
         }
+      } else if (gBrowser.workspaceEnabled) {
+        crossAxisStart =
+          window.mozInnerScreenY + rect.bottom - 1.5 * rect.height;
+        crossAxisEnd = window.screenY + window.outerHeight;
       } else {
         crossAxisStart = window.screenY;
         crossAxisEnd = window.mozInnerScreenY + rect.top + 1.5 * rect.height;

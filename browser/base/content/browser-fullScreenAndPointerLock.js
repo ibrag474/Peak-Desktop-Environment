@@ -533,10 +533,10 @@ var FullScreen = {
       "--fullscreen-menubar-shift",
       shiftSize > 0 ? `${shiftSize}px` : ""
     );
-    let elementsToTranslate = [
-      gNavToolbox,
-      document.getElementById("vertical-tabs"),
-    ];
+    let elementsToTranslate = [document.getElementById("vertical-tabs")];
+    if (!gBrowser.workspaceEnabled) {
+      elementsToTranslate.push(gNavToolbox);
+    }
     if (
       !Services.prefs.getBoolPref(
         "layout.css.anchor-positioning.follows-transforms.enabled"

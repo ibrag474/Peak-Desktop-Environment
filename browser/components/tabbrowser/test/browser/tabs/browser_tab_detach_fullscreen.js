@@ -31,7 +31,7 @@ async function detachTabWithoutOpeningWindow(aTab) {
       // animation, and there's code to prevent a tab detaching if the dragged
       // tab is released while the animation is running.
       stepX: 0,
-      stepY: 100,
+      stepY: gBrowser.workspaceEnabled ? -100 : 100,
     });
   } finally {
     gBrowser.replaceTabsWithWindow = originalFn;
