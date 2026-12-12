@@ -10298,7 +10298,7 @@ export class Tabbrowser {
   on_TabAttrModified(event) {
     const workspaceTab = this.#workspaceTabs.get(event.target);
     if (workspaceTab && event.detail.changed.includes("label")) {
-      workspaceTab.title.textContent = event.target.label;
+      workspaceTab.titleLabel.textContent = event.target.label;
     }
   }
 
@@ -10511,12 +10511,31 @@ export class Tabbrowser {
     const html = "http://www.w3.org/1999/xhtml";
     const titleBar = this.document.createElementNS(html, "div");
     const title = this.document.createElementNS(html, "button");
+    const favicon = this.document.createElementNS(html, "img");
+    const titleLabel = this.document.createElementNS(html, "span");
     const minimize = this.document.createElementNS(html, "button");
     const maximize = this.document.createElementNS(html, "button");
     const close = this.document.createElementNS(html, "button");
     titleBar.className = "workspace-titlebar";
     title.className = "workspace-title";
-    title.textContent = tab.label;
+    favicon.className = "workspace-title-icon";
+    favicon.alt = "";
+    favicon.draggable = false;
+    titleLabel.className = "workspace-title-label";
+    titleLabel.textContent = tab.label;
+    title.append(favicon, titleLabel);
+
+    const updateFavicon = () => {
+      favicon.src =
+        tab.getAttribute("image") ||
+        "chrome://global/skin/icons/defaultFavicon.svg";
+    };
+    const faviconObserver = new this.documentGlobal.MutationObserver(
+      updateFavicon
+    );
+    faviconObserver.observe(tab, { attributeFilter: ["image"] });
+    updateFavicon();
+
     minimize.className = "workspace-window-control workspace-minimize";
     maximize.className = "workspace-window-control workspace-maximize";
     close.className = "workspace-window-control workspace-close";
@@ -10550,7 +10569,8 @@ export class Tabbrowser {
 
     const entry = {
       titleBar,
-      title,
+      titleLabel,
+      faviconObserver,
       minimized: false,
       maximized: false,
       zIndex: 1,
@@ -11042,6 +11062,9 @@ export class Tabbrowser {
       this.tabContainer.removeEventListener("TabAttrModified", this);
       this.document.removeEventListener("fullscreenchange", this);
       this.#workspaceDockObserver.disconnect();
+      for (const { faviconObserver } of this.#workspaceTabs.values()) {
+        faviconObserver.disconnect();
+      }
     }
     this.documentGlobal.removeEventListener("framefocusrequested", this);
     this.documentGlobal.removeEventListener("activate", this);
@@ -11299,6 +11322,7 @@ export class Tabbrowser {
       const entry = this.#workspaceTabs.get(tab);
       if (entry) {
         this.#workspaceTabs.delete(tab);
+        entry.faviconObserver.disconnect();
         if (this.#workspaceFrontTab == tab) {
           this.#workspaceFrontTab = null;
         }

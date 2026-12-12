@@ -495,14 +495,17 @@ add_task(async function test_WorkspacePanelActivationAndDrag() {
 
     await BrowserTestUtils.switchTab(tabbrowser, second);
     const titleRect = titleBar.getBoundingClientRect();
-    const x = titleRect.left + 20;
-    const y = titleRect.top + titleRect.height / 2;
+    const iconRect = titleBar
+      .querySelector(".workspace-title-icon")
+      .getBoundingClientRect();
+    const x = iconRect.left + iconRect.width / 2;
+    const y = iconRect.top + iconRect.height / 2;
     const pointerId = win.windowUtils.DEFAULT_MOUSE_POINTER_ID;
     EventUtils.synthesizeMouseAtPoint(x, y, { type: "mousedown" }, win);
     Assert.equal(
       tabbrowser.selectedTab,
       first,
-      "Dragging the title selects its tab"
+      "Dragging from the title icon selects its tab"
     );
     Assert.ok(
       titleBar.hasPointerCapture(pointerId),
@@ -711,6 +714,108 @@ add_task(async function test_WorkspacePanelActivationAndDrag() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     await SpecialPowers.popPrefEnv();
+  }
+});
+
+add_task(async function test_WorkspaceWindowFavicons() {
+  const { HttpServer } = ChromeUtils.importESModule(
+    "resource://testing-common/httpd.sys.mjs"
+  );
+  const server = new HttpServer();
+  server.registerPathHandler("/", (request, response) => {
+    response.setHeader("Content-Type", "text/html", false);
+    response.write("<!doctype html><title>Workspace favicon</title>");
+    if (request.queryString) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="${request.queryString}"/></svg>`;
+      response.write(
+        `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(svg)}">`
+      );
+    }
+  });
+  server.start(-1);
+  const port = server.identity.primaryPort;
+  server.identity.add("http", "localhost", port);
+  const page = `http://localhost:${port}/`;
+  registerCleanupFunction(() => new Promise(resolve => server.stop(resolve)));
+
+  const win = await BrowserTestUtils.openNewBrowserWindow();
+  const { gBrowser: tabbrowser } = win;
+  const panelFor = tab => tabbrowser.getPanel(tab.linkedBrowser);
+  const faviconFor = tab =>
+    panelFor(tab).querySelector(".workspace-title-icon");
+  const navigate = async (browser, url) => {
+    const loaded = BrowserTestUtils.browserLoaded(browser, false, url);
+    BrowserTestUtils.startLoadingURIString(browser, url);
+    await loaded;
+  };
+  const waitForFavicon = (tab, icon, previousSrc) =>
+    TestUtils.waitForCondition(
+      () =>
+        icon.src != previousSrc &&
+        icon.src == tab.getAttribute("image") &&
+        icon.complete &&
+        icon.naturalWidth > 0,
+      "The title bar displays the tab's loaded favicon"
+    );
+
+  try {
+    const first = tabbrowser.selectedTab;
+    const firstIcon = faviconFor(first);
+    const fallback = "chrome://global/skin/icons/defaultFavicon.svg";
+    await navigate(first.linkedBrowser, page + "?red");
+    await waitForFavicon(first, firstIcon, fallback);
+    const firstSrc = firstIcon.src;
+
+    const second = await BrowserTestUtils.openNewForegroundTab(
+      tabbrowser,
+      page + "?blue"
+    );
+    const secondIcon = faviconFor(second);
+    await waitForFavicon(second, secondIcon, fallback);
+    const secondSrc = secondIcon.src;
+    Assert.notEqual(firstSrc, secondSrc, "Each window has its own favicon");
+
+    const panel = panelFor(first);
+    const titleLabel = panel.querySelector(".workspace-title-label");
+    Assert.equal(
+      titleLabel.textContent,
+      first.label,
+      "The title still updates"
+    );
+    const iconRect = firstIcon.getBoundingClientRect();
+    Assert.equal(iconRect.width, 16, "The favicon is 16 pixels wide");
+    Assert.equal(iconRect.height, 16, "The favicon is 16 pixels high");
+    Assert.lessOrEqual(
+      iconRect.right,
+      titleLabel.getBoundingClientRect().left,
+      "The favicon appears before the title"
+    );
+
+    await navigate(first.linkedBrowser, page + "?green");
+    await waitForFavicon(first, firstIcon, firstSrc);
+    const updatedSrc = firstIcon.src;
+    Assert.equal(secondIcon.src, secondSrc, "The other window keeps its icon");
+
+    panel.querySelector(".workspace-maximize").click();
+    Assert.ok(panel.hasAttribute("workspace-maximized"));
+    Assert.greater(firstIcon.getBoundingClientRect().width, 0);
+    panel.querySelector(".workspace-minimize").click();
+    Assert.equal(firstIcon.getBoundingClientRect().width, 0);
+    EventUtils.synthesizeMouseAtCenter(first, {}, win);
+    Assert.greater(firstIcon.getBoundingClientRect().width, 0);
+    Assert.equal(firstIcon.src, updatedSrc, "Restoring keeps the favicon");
+
+    await navigate(first.linkedBrowser, page);
+    await TestUtils.waitForCondition(
+      () =>
+        !first.hasAttribute("image") &&
+        firstIcon.src == fallback &&
+        firstIcon.complete &&
+        firstIcon.naturalWidth > 0,
+      "Navigating to a page without a favicon shows the generic icon"
+    );
+  } finally {
+    await BrowserTestUtils.closeWindow(win);
   }
 });
 
