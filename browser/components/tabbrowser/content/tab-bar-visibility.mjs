@@ -4,8 +4,12 @@
 
 /* global BrowserHandler, CustomTitlebar, gBrowser, gNavToolbox */
 
+import { startWorkspaceClock } from "./workspace-clock.mjs";
+import { startWorkspaceQuickAccess } from "./workspace-quick-access.mjs";
+
 export const TabBarVisibility = {
   _initialUpdateDone: false,
+  _bottomBarStarted: false,
 
   update(force = false) {
     let isPopup = !window.toolbar.visible;
@@ -32,6 +36,21 @@ export const TabBarVisibility = {
     let tabsToolbar = /** @type {XULElement} */ (
       document.getElementById("TabsToolbar")
     );
+    let bottomBar = document.getElementById("workspace-bottom-bar");
+    let clock = document.getElementById("workspace-clock");
+    if (hasWorkspace && tabsToolbar.parentElement !== bottomBar) {
+      bottomBar.moveBefore(tabsToolbar, clock);
+    } else if (!hasWorkspace && tabsToolbar.parentElement === bottomBar) {
+      gNavToolbox.moveBefore(tabsToolbar, bottomBar);
+    }
+    bottomBar.hidden = !hasWorkspace || hideTabsToolbar;
+    if (!bottomBar.hidden && !this._bottomBarStarted) {
+      startWorkspaceClock(clock);
+      startWorkspaceQuickAccess(
+        document.getElementById("workspace-quick-access")
+      );
+      this._bottomBarStarted = true;
+    }
 
     let tabsAtTop = !hasWorkspace && !hideTabsToolbar;
     gNavToolbox.toggleAttribute("tabs-hidden", !tabsAtTop);

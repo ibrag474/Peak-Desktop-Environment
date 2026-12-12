@@ -29,9 +29,11 @@ add_task(async function test_WorkspaceBottomTabs() {
   });
   const win = await BrowserTestUtils.openNewBrowserWindow();
   const { document, gBrowser: tabbrowser } = win;
+  const bar = document.getElementById("workspace-bottom-bar");
+  const clock = document.getElementById("workspace-clock");
   const strip = document.getElementById("TabsToolbar");
   const bottomIsVisible = () => {
-    const { bottom, height, left, right } = strip.getBoundingClientRect();
+    const { bottom, height, left, right } = bar.getBoundingClientRect();
     return (
       height > 0 &&
       Math.abs(bottom - win.innerHeight) < 1 &&
@@ -43,7 +45,9 @@ add_task(async function test_WorkspaceBottomTabs() {
   try {
     const first = tabbrowser.selectedTab;
     Assert.equal(tabbrowser.visibleTabs.length, 1, "The workspace has one tab");
-    Assert.ok(bottomIsVisible(), "A single tab has a full-width bottom strip");
+    Assert.ok(bottomIsVisible(), "A single tab has a full-width bottom bar");
+    Assert.ok(bar.contains(strip), "The bottom bar contains the native strip");
+    Assert.ok(clock.value, "The clock is populated with one tab");
     Assert.ok(strip.contains(first), "The tab is in the horizontal strip");
     Assert.ok(!tabbrowser.tabContainer.verticalMode, "Tabs stay horizontal");
     Assert.ok(
@@ -121,20 +125,236 @@ add_task(async function test_WorkspaceBottomTabs() {
       root.hasAttribute("inDOMFullscreen")
     );
     Assert.equal(
-      win.getComputedStyle(strip).visibility,
+      win.getComputedStyle(bar).visibility,
       "collapse",
-      "Page fullscreen hides the bottom strip"
+      "Page fullscreen hides the bottom bar"
     );
+    Assert.equal(win.getComputedStyle(clock).visibility, "collapse");
     await SpecialPowers.spawn(browser, [], () =>
       content.document.exitFullscreen()
     );
     await TestUtils.waitForCondition(
       () => !root.hasAttribute("inDOMFullscreen")
     );
-    Assert.ok(bottomIsVisible(), "Exiting page fullscreen restores the strip");
+    Assert.ok(bottomIsVisible(), "Exiting page fullscreen restores the bar");
   } finally {
     await BrowserTestUtils.closeWindow(win);
     await SpecialPowers.popPrefEnv();
+  }
+});
+
+add_task(async function test_WorkspaceClock() {
+  const win = await BrowserTestUtils.openNewBrowserWindow();
+  const bar = win.document.getElementById("workspace-bottom-bar");
+  const clock = win.document.getElementById("workspace-clock");
+  try {
+    for (const pattern of ["h:mm a", "HH:mm"]) {
+      await SpecialPowers.pushPrefEnv({
+        set: [["intl.date_time.pattern_override.time_short", pattern]],
+      });
+      try {
+        clock.value = "";
+        const beforeWake = new Date();
+        Services.obs.notifyObservers(null, "wake_notification");
+        const wakeTimes = [beforeWake, new Date()];
+        const timeFormat = new Services.intl.DateTimeFormat(undefined, {
+          timeStyle: "short",
+        });
+        const dateFormat = new Services.intl.DateTimeFormat(undefined, {
+          dateStyle: "full",
+        });
+        Assert.ok(
+          wakeTimes.some(date => clock.value === timeFormat.format(date)),
+          `The clock follows the configured ${pattern} format after wake`
+        );
+        Assert.ok(
+          wakeTimes.some(
+            date =>
+              clock.getAttribute("tooltiptext") === dateFormat.format(date)
+          ),
+          "The clock tooltip shows the full date"
+        );
+      } finally {
+        await SpecialPowers.popPrefEnv();
+      }
+    }
+
+    win.resizeTo(640, 480);
+    await TestUtils.waitForCondition(() => win.outerWidth <= 640);
+    await BrowserTestUtils.overflowTabs(null, win);
+    const strip = win.document.getElementById("TabsToolbar");
+    const clockRect = clock.getBoundingClientRect();
+    Assert.greater(clockRect.width, 0, "The clock stays visible with overflow");
+    Assert.lessOrEqual(
+      strip.getBoundingClientRect().right,
+      clockRect.left,
+      "The overflowing strip leaves room for the clock"
+    );
+    Assert.lessOrEqual(
+      clockRect.right,
+      win.innerWidth,
+      "The clock stays inside the window"
+    );
+
+    Assert.equal(win.getComputedStyle(bar).backgroundColor, "rgb(25, 25, 25)");
+    Assert.equal(
+      win.getComputedStyle(strip).backgroundColor,
+      win.getComputedStyle(bar).backgroundColor,
+      "The tab toolbar shares the bottom bar's background"
+    );
+    win.browsingContext.forcedColorsOverride = "active";
+    await TestUtils.waitForCondition(
+      () => win.matchMedia("(forced-colors: active)").matches
+    );
+    Assert.notEqual(
+      win.getComputedStyle(bar).backgroundColor,
+      "rgb(25, 25, 25)",
+      "The bar uses the forced-colors palette"
+    );
+    Assert.equal(
+      win.getComputedStyle(strip).backgroundColor,
+      win.getComputedStyle(bar).backgroundColor,
+      "The tab toolbar shares the bar's forced-colors background"
+    );
+    Assert.equal(
+      win.getComputedStyle(clock).color,
+      win.getComputedStyle(bar).color,
+      "The clock uses the bar's forced-colors foreground"
+    );
+  } finally {
+    await BrowserTestUtils.closeWindow(win);
+  }
+});
+
+add_task(async function test_WorkspaceQuickAccess() {
+  const win = await BrowserTestUtils.openNewBrowserWindow();
+  const { bookmarks } = PlacesUtils;
+  const strip = win.document.getElementById("workspace-quick-access");
+  const tabs = win.document.getElementById("TabsToolbar");
+  const clock = win.document.getElementById("workspace-clock");
+  const title = "peak-quick-access";
+  const firstUrl = "https://example.com/?workspace-quick-access";
+  const secondUrl = "https://example.org/?workspace-quick-access";
+  let folder;
+  let outside;
+
+  const urls = () => Array.from(strip.children, button => button.dataset.url);
+  const waitForUrls = expected =>
+    TestUtils.waitForCondition(
+      () => JSON.stringify(urls()) === JSON.stringify(expected),
+      `Quick access shows ${expected.join(", ")}`
+    );
+
+  try {
+    Assert.equal(
+      strip.getBoundingClientRect().width,
+      0,
+      "No folder takes no space"
+    );
+    folder = await bookmarks.insert({
+      parentGuid: bookmarks.toolbarGuid,
+      type: bookmarks.TYPE_FOLDER,
+      title,
+    });
+    outside = await bookmarks.insert({
+      parentGuid: bookmarks.toolbarGuid,
+      url: "https://example.net/?outside-workspace-quick-access",
+    });
+    const [first, second] = await bookmarks.insertTree({
+      guid: folder.guid,
+      children: [
+        { title: "First site", url: firstUrl },
+        { title: "Second site", url: secondUrl },
+        { type: bookmarks.TYPE_SEPARATOR },
+        {
+          type: bookmarks.TYPE_FOLDER,
+          title: "Nested",
+          children: [{ url: "https://example.net/?nested-quick-access" }],
+        },
+      ],
+    });
+    await waitForUrls([firstUrl, secondUrl]);
+    Assert.equal(
+      strip.firstElementChild.getAttribute("image"),
+      `page-icon:${firstUrl}`
+    );
+    Assert.ok(
+      !strip.firstElementChild.hasAttribute("label"),
+      "The icon has no visible text"
+    );
+    Assert.equal(
+      strip.firstElementChild.getAttribute("aria-label"),
+      "First site"
+    );
+    Assert.equal(
+      strip.firstElementChild.getAttribute("tooltiptext"),
+      "First site"
+    );
+
+    await bookmarks.update({ guid: second.guid, index: 0 });
+    await waitForUrls([secondUrl, firstUrl]);
+    await bookmarks.remove(second.guid);
+    await waitForUrls([firstUrl]);
+    await bookmarks.update({ guid: first.guid, title: "Renamed site" });
+    await TestUtils.waitForCondition(
+      () =>
+        strip.firstElementChild.getAttribute("aria-label") === "Renamed site"
+    );
+    await bookmarks.update({ guid: folder.guid, title: "Other folder" });
+    await waitForUrls([]);
+    Assert.equal(
+      strip.getBoundingClientRect().width,
+      0,
+      "An empty strip takes no space"
+    );
+    await bookmarks.update({ guid: folder.guid, title });
+    await waitForUrls([firstUrl]);
+
+    await SimpleTest.promiseFocus(win);
+    strip.firstElementChild.focus();
+    Assert.equal(win.document.activeElement, strip.firstElementChild);
+    const opened = BrowserTestUtils.waitForNewTab(win.gBrowser, firstUrl);
+    EventUtils.synthesizeKey("KEY_Enter", {}, win);
+    const tab = await opened;
+    Assert.equal(
+      win.gBrowser.selectedTab,
+      tab,
+      "Keyboard activation opens a foreground tab"
+    );
+
+    win.resizeTo(640, 480);
+    await TestUtils.waitForCondition(() => win.outerWidth <= 640);
+    await bookmarks.insertTree({
+      guid: folder.guid,
+      children: Array.from({ length: 16 }, (_, index) => ({
+        url: `https://example.org/?quick-access=${index}`,
+      })),
+    });
+    await TestUtils.waitForCondition(() => strip.overflowing);
+    Assert.lessOrEqual(
+      strip.getBoundingClientRect().right,
+      tabs.getBoundingClientRect().left,
+      "The bookmark scroller leaves room for tabs"
+    );
+    Assert.lessOrEqual(
+      tabs.getBoundingClientRect().right,
+      clock.getBoundingClientRect().left,
+      "The tab strip leaves room for the clock"
+    );
+
+    const fullscreen = BrowserTestUtils.waitForEvent(win, "fullscreen");
+    EventUtils.synthesizeKey("KEY_F11", {}, win);
+    await fullscreen;
+    Assert.ok(win.fullScreen, "F11 enters browser fullscreen");
+    Assert.equal(win.getComputedStyle(strip).visibility, "visible");
+  } finally {
+    await BrowserTestUtils.closeWindow(win);
+    if (folder) {
+      await bookmarks.remove(folder.guid);
+    }
+    if (outside) {
+      await bookmarks.remove(outside.guid);
+    }
   }
 });
 
@@ -348,16 +568,16 @@ add_task(async function test_WorkspacePanelActivationAndDrag() {
         fullscreen,
         "F11 toggles browser fullscreen"
       );
-      const strip = win.document.getElementById("TabsToolbar");
+      const bar = win.document.getElementById("workspace-bottom-bar");
       Assert.equal(
-        win.getComputedStyle(strip).visibility,
+        win.getComputedStyle(bar).visibility,
         "visible",
-        "The bottom strip stays visible on entering and exiting F11"
+        "The bottom bar stays visible on entering and exiting F11"
       );
       Assert.less(
-        Math.abs(strip.getBoundingClientRect().bottom - win.innerHeight),
+        Math.abs(bar.getBoundingClientRect().bottom - win.innerHeight),
         1,
-        "The tab strip stays at the bottom"
+        "The bar stays at the bottom"
       );
       await assertLive();
     }
