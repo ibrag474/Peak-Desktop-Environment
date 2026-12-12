@@ -485,12 +485,12 @@
     }
 
     .workspace-title {
+      display: flex;
       flex: 1;
+      align-items: center;
+      gap: var(--space-xsmall);
       min-inline-size: 0;
       text-align: start;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
       cursor: grab;
       touch-action: none;
       user-select: none;
@@ -498,6 +498,21 @@
       &:active {
         cursor: grabbing;
       }
+    }
+
+    .workspace-title-icon {
+      flex: none;
+      inline-size: 16px;
+      block-size: 16px;
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    .workspace-title-label {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .workspace-window-control {
