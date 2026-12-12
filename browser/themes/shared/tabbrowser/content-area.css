@@ -613,6 +613,9 @@
       inset-inline-start: 0;
       inline-size: 100%;
       block-size: max(0px, 100% - var(--workspace-dock-height, 0px));
+      border-width: 0;
+      padding-inline: 0;
+      padding-block-end: 0;
       border-radius: 0;
       box-shadow: none;
 

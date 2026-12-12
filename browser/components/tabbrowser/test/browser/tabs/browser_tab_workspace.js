@@ -768,6 +768,26 @@ add_task(async function test_WorkspaceWindowControls() {
       bounds.right,
       "Maximized window reaches the right edge"
     );
+    const style = win.getComputedStyle(panel);
+    for (const side of ["top", "left", "right", "bottom"]) {
+      Assert.equal(
+        style.getPropertyValue(`border-${side}-width`),
+        "0px",
+        `The maximized window has no ${side} border`
+      );
+    }
+    Assert.greater(
+      parseFloat(style.paddingTop),
+      0,
+      "The maximized window keeps its top padding"
+    );
+    for (const side of ["left", "right", "bottom"]) {
+      Assert.equal(
+        style.getPropertyValue(`padding-${side}`),
+        "0px",
+        `The maximized window has no ${side} padding`
+      );
+    }
     Assert.equal(
       panel.querySelector(".workspace-resize-frame").getBoundingClientRect()
         .height,
@@ -856,6 +876,19 @@ add_task(async function test_WorkspaceWindowControls() {
       original,
       "Restore uses the floating rectangle"
     );
+    const restoredStyle = win.getComputedStyle(panel);
+    for (const side of ["top", "left", "right", "bottom"]) {
+      Assert.greater(
+        parseFloat(restoredStyle.getPropertyValue(`border-${side}-width`)),
+        0,
+        `The floating window has a ${side} border again`
+      );
+      Assert.greater(
+        parseFloat(restoredStyle.getPropertyValue(`padding-${side}`)),
+        0,
+        `The floating window has ${side} padding again`
+      );
+    }
 
     const second = await BrowserTestUtils.openNewForegroundTab(
       tabbrowser,
