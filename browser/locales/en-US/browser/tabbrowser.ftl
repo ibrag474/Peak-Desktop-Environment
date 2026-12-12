@@ -37,6 +37,18 @@ tabbrowser-workspace-close-tab =
     .aria-label = { tabbrowser-manager-close-tab.tooltiptext }
     .title = { tabbrowser-manager-close-tab.tooltiptext }
 
+tabbrowser-workspace-minimize-window =
+    .aria-label = Minimize window
+    .title = Minimize window
+
+tabbrowser-workspace-maximize-window =
+    .aria-label = Maximize window
+    .title = Maximize window
+
+tabbrowser-workspace-restore-window =
+    .aria-label = Restore window
+    .title = Restore window
+
 tabbrowser-workspace-quick-access =
     .aria-label = Quick access bookmarks
 

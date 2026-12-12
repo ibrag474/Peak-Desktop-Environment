@@ -714,6 +714,235 @@ add_task(async function test_WorkspacePanelActivationAndDrag() {
   }
 });
 
+add_task(async function test_WorkspaceWindowControls() {
+  const win = await BrowserTestUtils.openNewBrowserWindow();
+  const { gBrowser: tabbrowser, document } = win;
+  const deck = tabbrowser.tabpanels;
+  const dock = document.getElementById("workspace-bottom-bar");
+  const first = tabbrowser.selectedTab;
+  const browser = first.linkedBrowser;
+  const panel = tabbrowser.getPanel(browser);
+  const minimize = panel.querySelector(".workspace-minimize");
+  const maximize = panel.querySelector(".workspace-maximize");
+  const click = element => EventUtils.synthesizeMouseAtCenter(element, {}, win);
+  const assertNear = (actual, expected, message) => {
+    Assert.lessOrEqual(Math.abs(actual - expected), 1, message);
+  };
+  const assertRect = (actual, expected, message) => {
+    for (const property of ["left", "top", "width", "height"]) {
+      assertNear(
+        actual[property],
+        expected[property],
+        `${message} (${property})`
+      );
+    }
+  };
+  const resizeBrowser = async (width, height) => {
+    win.resizeTo(width, height);
+    await TestUtils.waitForCondition(
+      () =>
+        Math.abs(win.outerWidth - width) <= 1 &&
+        Math.abs(win.outerHeight - height) <= 1,
+      `The browser reaches ${width} × ${height}`
+    );
+  };
+  const assertMaximized = async () => {
+    await TestUtils.waitForCondition(() => {
+      const { bottom } = panel.getBoundingClientRect();
+      return Math.abs(bottom - dock.getBoundingClientRect().top) <= 1;
+    }, "The maximized panel reaches the top of the dock");
+    const rect = panel.getBoundingClientRect();
+    const bounds = deck.getBoundingClientRect();
+    assertNear(
+      rect.top,
+      bounds.top,
+      "Maximized window reaches the workspace top"
+    );
+    assertNear(
+      rect.left,
+      bounds.left,
+      "Maximized window reaches the left edge"
+    );
+    assertNear(
+      rect.right,
+      bounds.right,
+      "Maximized window reaches the right edge"
+    );
+    Assert.equal(
+      panel.querySelector(".workspace-resize-frame").getBoundingClientRect()
+        .height,
+      0,
+      "The maximized window has no resize handles"
+    );
+    const tabRect = first.getBoundingClientRect();
+    Assert.equal(
+      document
+        .elementFromPoint(tabRect.left + 5, tabRect.top + tabRect.height / 2)
+        ?.closest("tab"),
+      first,
+      "The dock tab is clickable while the window is maximized"
+    );
+  };
+
+  try {
+    await document.l10n.translateElements([minimize, maximize]);
+    for (const button of [minimize, maximize]) {
+      Assert.ok(button.title, "The title bar control has a tooltip");
+      Assert.equal(button.getAttribute("aria-label"), button.title);
+    }
+
+    click(minimize);
+    Assert.equal(
+      panel.getBoundingClientRect().height,
+      0,
+      "The window is hidden"
+    );
+    Assert.equal(tabbrowser.selectedTab, first, "The only tab stays selected");
+    Assert.greater(
+      first.getBoundingClientRect().height,
+      0,
+      "The tab stays visible"
+    );
+    click(first);
+    Assert.greater(
+      panel.getBoundingClientRect().height,
+      0,
+      "Click restores the window"
+    );
+    Assert.equal(first.linkedBrowser, browser, "Restoring keeps the same page");
+
+    minimize.focus();
+    EventUtils.synthesizeKey("KEY_Enter", {}, win);
+    Assert.equal(panel.getBoundingClientRect().height, 0, "Enter minimizes");
+    Assert.equal(
+      document.activeElement,
+      first,
+      "Focus returns to the dock tab"
+    );
+    EventUtils.synthesizeKey("KEY_Enter", {}, win);
+    Assert.greater(
+      panel.getBoundingClientRect().height,
+      0,
+      "Enter restores from the dock"
+    );
+
+    await resizeBrowser(900, 700);
+    const eastHandle = panel.querySelector('[data-direction="e"]');
+    const { left, top } = eastHandle.getBoundingClientRect();
+    EventUtils.synthesizeMouseAtPoint(
+      left + 2,
+      top + 60,
+      { type: "mousedown" },
+      win
+    );
+    for (const type of ["mousemove", "mouseup"]) {
+      EventUtils.synthesizeMouseAtPoint(left + 212, top + 60, { type }, win);
+    }
+    const original = panel.getBoundingClientRect();
+    Assert.greater(original.width, 700, "The floating window was resized");
+    const maximizeLabel = maximize.getAttribute("aria-label");
+    maximize.focus();
+    EventUtils.synthesizeKey("KEY_Enter", {}, win);
+    await assertMaximized();
+    await TestUtils.waitForCondition(
+      () => maximize.getAttribute("aria-label") != maximizeLabel,
+      "The maximize button is relabeled to restore"
+    );
+    Assert.equal(maximize.title, maximize.getAttribute("aria-label"));
+    Assert.ok(!win.fullScreen, "Maximize keeps Peak in workspace mode");
+    EventUtils.synthesizeKey("KEY_Enter", {}, win);
+    assertRect(
+      panel.getBoundingClientRect(),
+      original,
+      "Restore uses the floating rectangle"
+    );
+
+    const second = await BrowserTestUtils.openNewForegroundTab(
+      tabbrowser,
+      "about:blank"
+    );
+    const third = await BrowserTestUtils.openNewForegroundTab(
+      tabbrowser,
+      "about:blank"
+    );
+    await BrowserTestUtils.switchTab(tabbrowser, first);
+    click(maximize);
+    await assertMaximized();
+    await BrowserTestUtils.switchTab(tabbrowser, () => click(minimize));
+    Assert.equal(
+      tabbrowser.selectedTab,
+      third,
+      "Minimize selects the most recent visible tab"
+    );
+    Assert.equal(
+      panel.getBoundingClientRect().height,
+      0,
+      "The maximized window hides"
+    );
+    Assert.ok(
+      tabbrowser.visibleTabs.includes(first),
+      "Minimize preserves the tab"
+    );
+    Assert.ok(
+      tabbrowser.visibleTabs.includes(second),
+      "Other tabs stay in the dock"
+    );
+    await BrowserTestUtils.switchTab(tabbrowser, () => click(first));
+    await assertMaximized();
+
+    await resizeBrowser(700, 500);
+    await assertMaximized();
+    click(maximize);
+    const fitted = panel.getBoundingClientRect();
+    const bounds = deck.getBoundingClientRect();
+    assertNear(fitted.width, bounds.width, "Restoring clamps the wide window");
+    Assert.lessOrEqual(
+      fitted.bottom,
+      bounds.bottom + 1,
+      "The window fits vertically"
+    );
+    await resizeBrowser(900, 700);
+    assertRect(
+      panel.getBoundingClientRect(),
+      original,
+      "Growing the workspace recovers the original rectangle"
+    );
+
+    click(maximize);
+    browser.focus();
+    await SpecialPowers.spawn(browser, [], async () => {
+      content.document.notifyUserGestureActivation();
+      await content.document.documentElement.requestFullscreen();
+    });
+    const root = document.documentElement;
+    await TestUtils.waitForCondition(() =>
+      root.hasAttribute("inDOMFullscreen")
+    );
+    Assert.equal(win.getComputedStyle(dock).visibility, "collapse");
+    await SpecialPowers.spawn(browser, [], () =>
+      content.document.exitFullscreen()
+    );
+    await TestUtils.waitForCondition(
+      () => !root.hasAttribute("inDOMFullscreen")
+    );
+    await assertMaximized();
+
+    for (const fullscreen of [true, false]) {
+      const changed = BrowserTestUtils.waitForEvent(win, "fullscreen");
+      EventUtils.synthesizeKey("KEY_F11", {}, win);
+      await changed;
+      Assert.equal(
+        win.fullScreen,
+        fullscreen,
+        "F11 toggles browser fullscreen"
+      );
+      await assertMaximized();
+    }
+  } finally {
+    await BrowserTestUtils.closeWindow(win);
+  }
+});
+
 add_task(async function test_WorkspacePanelResize() {
   const win = await BrowserTestUtils.openNewBrowserWindow();
   const tabbrowser = win.gBrowser;

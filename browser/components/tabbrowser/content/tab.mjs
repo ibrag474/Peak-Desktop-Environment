@@ -755,6 +755,8 @@ export class MozTabbrowserTab extends MozElements.MozTab {
       // This enables double-click protection for the tab container
       // (see tabbrowser-tabs 'click' handler).
       gBrowser.tabContainer._blockDblClick = true;
+    } else {
+      gBrowser.restoreWorkspaceTab(this);
     }
   }
 

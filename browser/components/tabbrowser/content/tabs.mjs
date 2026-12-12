@@ -681,15 +681,18 @@ export class MozTabbrowserTabs extends MozElements.TabsBase {
     }
 
     if (keyComboForFocusedElement) {
-      let ariaFocusedItem = this.ariaFocusedItem;
-      if (isTabGroupLabel(ariaFocusedItem)) {
-        switch (event.keyCode) {
-          case KeyEvent.DOM_VK_SPACE:
-          case KeyEvent.DOM_VK_RETURN: {
-            ariaFocusedItem.click();
-            event.preventDefault();
-          }
-        }
+      if (event.key != " " && event.key != "Enter") {
+        return;
+      }
+      let item = this.ariaFocusedItem;
+      if (isTabGroupLabel(item)) {
+        item.click();
+        event.preventDefault();
+      } else if (
+        isTab(event.target) &&
+        gBrowser.restoreWorkspaceTab(item ?? event.target)
+      ) {
+        event.preventDefault();
       }
     } else if (keyComboForMove) {
       let moveOptions = {
