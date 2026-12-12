@@ -265,6 +265,11 @@
     get selectedPanel() {
       return this._selectedPanel;
     }
+
+    clearSelectedPanel() {
+      this._selectedPanel = null;
+      this.updateSelectedIndex(-1);
+    }
   }
 
   customElements.define("deck", MozDeck);

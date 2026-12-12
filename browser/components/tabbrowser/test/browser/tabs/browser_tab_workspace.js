@@ -10,6 +10,11 @@ add_setup(() =>
   })
 );
 
+const { SearchTestUtils } = ChromeUtils.importESModule(
+  "resource://testing-common/SearchTestUtils.sys.mjs"
+);
+SearchTestUtils.init(this);
+
 async function assertContentActiveElement(browser, selector, message) {
   await SpecialPowers.spawn(browser, [selector, message], async (sel, msg) => {
     await ContentTaskUtils.waitForCondition(
@@ -139,6 +144,195 @@ add_task(async function test_WorkspaceBottomTabs() {
     Assert.ok(bottomIsVisible(), "Exiting page fullscreen restores the bar");
   } finally {
     await BrowserTestUtils.closeWindow(win);
+    await SpecialPowers.popPrefEnv();
+  }
+});
+
+add_task(async function test_EmptyWorkspace() {
+  const { TabStateFlusher } = ChromeUtils.importESModule(
+    "moz-src:///browser/components/sessionstore/TabStateFlusher.sys.mjs"
+  );
+  await SpecialPowers.pushPrefEnv({
+    set: [
+      ["browser.tabs.closeWindowWithLastTab", true],
+      ["dom.require_user_interaction_for_beforeunload", false],
+    ],
+  });
+  await SearchTestUtils.installSearchExtension(
+    {
+      name: "Peak Workspace Search",
+      search_url: "https://example.com/",
+      search_url_get_params: "q={searchTerms}",
+    },
+    { setAsDefault: true }
+  );
+  const win = await BrowserTestUtils.openNewBrowserWindow();
+  const { document, gBrowser: tabbrowser, gURLBar: urlbar } = win;
+  const page = "https://example.com/document-builder.sjs?html=workspace";
+  const bookmarkPage = "https://example.com/document-builder.sjs?html=bookmark";
+  const { bookmarks } = PlacesUtils;
+  let folder;
+
+  function assertEmpty() {
+    Assert.ok(!win.closed, "The browser window stays open");
+    Assert.equal(tabbrowser.tabs.length, 0, "There are zero tabs");
+    Assert.equal(tabbrowser.selectedTab, null, "There is no selected tab");
+    Assert.equal(
+      tabbrowser.selectedBrowser,
+      null,
+      "There is no selected browser"
+    );
+    Assert.equal(
+      tabbrowser.tabpanels.selectedPanel,
+      null,
+      "There is no selected panel"
+    );
+    Assert.ok(!document.querySelector(".workspace-titlebar"));
+    Assert.ok(
+      BrowserTestUtils.isVisible(
+        document.getElementById("workspace-bottom-bar")
+      )
+    );
+    Assert.ok(document.getElementById("workspace-clock").value);
+    Assert.equal(urlbar.value, "", "The address bar is empty");
+    Assert.equal(
+      document.activeElement,
+      urlbar.inputField,
+      "The address bar has focus"
+    );
+    for (let id of [
+      "Browser:Back",
+      "Browser:Forward",
+      "Browser:Reload",
+      "cmd_find",
+    ]) {
+      Assert.ok(
+        document.getElementById(id).hasAttribute("disabled"),
+        id + " is disabled"
+      );
+    }
+  }
+
+  function assertFirstTab(tab) {
+    Assert.equal(tabbrowser.tabs.length, 1, "Exactly one tab was opened");
+    Assert.equal(tabbrowser.selectedTab, tab, "The first tab is selected");
+    Assert.ok(
+      BrowserTestUtils.isVisible(
+        tabbrowser
+          .getPanel(tab.linkedBrowser)
+          .querySelector(".workspace-titlebar")
+      ),
+      "The first tab displays a workspace window"
+    );
+  }
+
+  try {
+    const loaded = BrowserTestUtils.browserLoaded(
+      tabbrowser.selectedBrowser,
+      false,
+      page
+    );
+    BrowserTestUtils.startLoadingURIString(tabbrowser.selectedBrowser, page);
+    await loaded;
+    await TabStateFlusher.flush(tabbrowser.selectedBrowser);
+    await SimpleTest.promiseFocus(win);
+    const closeButton = tabbrowser
+      .getPanel(tabbrowser.selectedBrowser)
+      .querySelector(".workspace-close");
+    const browser = tabbrowser.selectedBrowser;
+    await SpecialPowers.spawn(browser, [], () => {
+      content.onbeforeunload = event => event.preventDefault();
+    });
+    await TestUtils.waitForCondition(() => browser.hasBeforeUnload);
+    let promptShown = false;
+    const cancelClose = subject => {
+      promptShown = true;
+      subject.Dialog.ui.button1.click();
+    };
+    Services.obs.addObserver(cancelClose, "common-dialog-loaded");
+    try {
+      closeButton.click();
+      Assert.ok(promptShown, "Closing the last tab still runs beforeunload");
+      Assert.equal(
+        tabbrowser.selectedBrowser,
+        browser,
+        "Cancelling keeps the tab open"
+      );
+    } finally {
+      Services.obs.removeObserver(cancelClose, "common-dialog-loaded");
+      await SpecialPowers.spawn(browser, [], () => {
+        content.onbeforeunload = null;
+      });
+    }
+
+    closeButton.click();
+    assertEmpty();
+    EventUtils.synthesizeKey("w", { accelKey: true }, win);
+    Assert.ok(!win.closed, "Closing a tab in an empty workspace has no effect");
+
+    let opened = BrowserTestUtils.waitForNewTab(tabbrowser, page);
+    EventUtils.synthesizeKey("t", { accelKey: true, shiftKey: true }, win);
+    assertFirstTab(await opened);
+    Assert.ok(
+      !document.getElementById("Browser:Reload").hasAttribute("disabled")
+    );
+
+    tabbrowser.selectedTab.querySelector(".tab-close-button").click();
+    assertEmpty();
+    opened = BrowserTestUtils.waitForEvent(tabbrowser.tabContainer, "TabOpen");
+    document.getElementById("workspace-new-tab-button").doCommand();
+    assertFirstTab((await opened).target);
+
+    EventUtils.synthesizeKey("w", { accelKey: true }, win);
+    assertEmpty();
+    opened = BrowserTestUtils.waitForNewTab(tabbrowser, page);
+    EventUtils.sendString(page, win);
+    EventUtils.synthesizeKey("KEY_Enter", {}, win);
+    assertFirstTab(await opened);
+
+    EventUtils.synthesizeKey("w", { accelKey: true }, win);
+    assertEmpty();
+    opened = BrowserTestUtils.waitForNewTab(
+      tabbrowser,
+      "https://example.com/?q=empty+workspace"
+    );
+    EventUtils.sendString("empty workspace", win);
+    EventUtils.synthesizeKey("KEY_Enter", {}, win);
+    assertFirstTab(await opened);
+
+    await BrowserTestUtils.openNewForegroundTab(tabbrowser, bookmarkPage);
+    tabbrowser.removeTabs([...tabbrowser.tabs], { animate: false });
+    assertEmpty();
+
+    folder = await bookmarks.insert({
+      parentGuid: bookmarks.toolbarGuid,
+      type: bookmarks.TYPE_FOLDER,
+      title: "peak-quick-access",
+    });
+    await bookmarks.insert({ parentGuid: folder.guid, url: bookmarkPage });
+    const quickAccess = document.getElementById("workspace-quick-access");
+    await TestUtils.waitForCondition(() => quickAccess.firstElementChild);
+    opened = BrowserTestUtils.waitForNewTab(tabbrowser, bookmarkPage);
+    quickAccess.firstElementChild.doCommand();
+    assertFirstTab(await opened);
+
+    EventUtils.synthesizeKey("w", { accelKey: true }, win);
+    assertEmpty();
+    opened = BrowserTestUtils.waitForEvent(tabbrowser.tabContainer, "TabOpen");
+    EventUtils.synthesizeKey("t", { accelKey: true }, win);
+    assertFirstTab((await opened).target);
+
+    EventUtils.synthesizeKey("w", { accelKey: true }, win);
+    const closed = BrowserTestUtils.windowClosed(win);
+    document.getElementById("cmd_closeWindow").doCommand();
+    await closed;
+  } finally {
+    if (!win.closed) {
+      await BrowserTestUtils.closeWindow(win);
+    }
+    if (folder) {
+      await bookmarks.remove(folder.guid);
+    }
     await SpecialPowers.popPrefEnv();
   }
 });

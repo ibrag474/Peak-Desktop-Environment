@@ -783,14 +783,14 @@ export class Tabbrowser {
 
   #selectedTab = null;
 
-  /** @type {MozBrowser} */
+  /** @type {MozBrowser|null} */
   #selectedBrowser = null;
 
   /**
    * The selected tab. Setting it calls `setSelectedTab` without a metrics
    * context.
    *
-   * @returns {MozTabbrowserTab}
+   * @returns {MozTabbrowserTab|null}
    */
   get selectedTab() {
     return this.#selectedTab;
@@ -803,7 +803,7 @@ export class Tabbrowser {
   /**
    * The browser of the selected tab.
    *
-   * @returns {MozBrowser}
+   * @returns {MozBrowser|null}
    */
   get selectedBrowser() {
     return this.#selectedBrowser;
@@ -817,9 +817,10 @@ export class Tabbrowser {
    */
   get selectedBrowsers() {
     const splitViewBrowsers = this.splitViewBrowsers;
-    return splitViewBrowsers.length
-      ? splitViewBrowsers
-      : [this.#selectedBrowser];
+    if (splitViewBrowsers.length) {
+      return splitViewBrowsers;
+    }
+    return this.#selectedBrowser ? [this.#selectedBrowser] : [];
   }
 
   #setupInitialBrowserAndTab() {
@@ -1028,7 +1029,7 @@ export class Tabbrowser {
 
     let hbox = this.document.getElementById("userContext-icons");
 
-    let userContextId = this.selectedBrowser.getAttribute("usercontextid");
+    let userContextId = this.selectedBrowser?.getAttribute("usercontextid");
     if (!userContextId) {
       // The container-creation panel can temporarily reveal this indicator to
       // use it as its anchor; don't hide it again while that panel is up.
@@ -1269,7 +1270,9 @@ export class Tabbrowser {
    * The URI of the page in the selected tab.
    */
   get currentURI() {
-    return this.selectedBrowser.currentURI;
+    return this.selectedBrowser
+      ? this.selectedBrowser.currentURI
+      : Services.io.newURI("about:blank");
   }
 
   /**
@@ -1381,11 +1384,13 @@ export class Tabbrowser {
    * a load has started since the value was set.
    */
   set urlbarOverrideValue(val) {
-    this.selectedBrowser.urlbarOverrideValue = val;
+    if (this.selectedBrowser) {
+      this.selectedBrowser.urlbarOverrideValue = val;
+    }
   }
 
   get urlbarOverrideValue() {
-    return this.selectedBrowser.urlbarOverrideValue;
+    return this.selectedBrowser?.urlbarOverrideValue ?? null;
   }
 
   #setFindbarData() {
@@ -2070,6 +2075,7 @@ export class Tabbrowser {
   #determineContentTitle(browser) {
     let title = "";
     if (
+      !browser ||
       !lazy.shouldExposeContentTitle ||
       (lazy.PrivateBrowsingUtils.isWindowPrivate(this.documentGlobal) &&
         !lazy.shouldExposeContentTitlePbm) ||
@@ -2184,14 +2190,19 @@ export class Tabbrowser {
    */
   updateCurrentBrowser(aForceUpdate) {
     let newBrowser = this.getBrowserAtIndex(this.tabContainer.selectedIndex);
-    if (this.selectedBrowser == newBrowser && !aForceUpdate) {
+    if (!newBrowser || (this.selectedBrowser == newBrowser && !aForceUpdate)) {
       return;
     }
 
     let oldBrowser = this.selectedBrowser;
+    let oldTab = this.selectedTab;
+    let useAsyncSwitcher =
+      !!oldBrowser && this.documentGlobal.gMultiProcessBrowser;
     // Once the async switcher starts, it's unpredictable when it will touch
     // the address bar, thus we store its state immediately.
-    this.documentGlobal.gURLBar?.saveSelectionStateForBrowser(oldBrowser);
+    if (oldBrowser) {
+      this.documentGlobal.gURLBar?.saveSelectionStateForBrowser(oldBrowser);
+    }
 
     let newTab = this.getTabForBrowser(newBrowser);
     this.#syncWorkspacePanel(newTab);
@@ -2209,7 +2220,7 @@ export class Tabbrowser {
     if (!aForceUpdate) {
       timerId = Glean.browserTabswitch.update.start();
 
-      if (this.documentGlobal.gMultiProcessBrowser) {
+      if (useAsyncSwitcher) {
         this.#asyncTabSwitching = true;
         this._getSwitcher().requestTab(newTab);
         this.#asyncTabSwitching = false;
@@ -2218,10 +2229,8 @@ export class Tabbrowser {
       this.document.commandDispatcher.lock();
     }
 
-    let oldTab = this.selectedTab;
-
     // Preview mode should not reset the owner
-    if (!this.#previewMode && !oldTab.selected) {
+    if (!this.#previewMode && oldTab && !oldTab.selected) {
       oldTab.owner = null;
     }
 
@@ -2233,12 +2242,23 @@ export class Tabbrowser {
     }
     this.#lastRelatedTabMap = new WeakMap();
 
-    if (!this.documentGlobal.gMultiProcessBrowser) {
-      oldBrowser.removeAttribute("primary");
-      oldBrowser.docShellIsActive =
-        this.isBrowserInVisibleWorkspace(oldBrowser);
+    if (!useAsyncSwitcher) {
+      if (oldBrowser) {
+        oldBrowser.removeAttribute("primary");
+        oldBrowser.docShellIsActive =
+          this.isBrowserInVisibleWorkspace(oldBrowser);
+      }
       newBrowser.setAttribute("primary", "true");
       newBrowser.docShellIsActive = !this.document.hidden;
+      if (!oldTab) {
+        // The first tab has no previous panel for the async switcher to keep visible.
+        let panel = this.getPanel(newBrowser);
+        this.tabpanels.updateSelectedIndex(
+          Array.prototype.indexOf.call(this.tabpanels.children, panel)
+        );
+        newTab._visuallySelected = true;
+        this.documentGlobal.XULBrowserWindow.setWorkspaceEmpty(false);
+      }
     }
 
     this.#selectedBrowser = newBrowser;
@@ -2250,7 +2270,7 @@ export class Tabbrowser {
     this.#updateVisibleNotificationBox(newBrowser);
 
     let oldBrowserPopupsBlocked =
-      oldBrowser.popupAndRedirectBlocker.getBlockedPopupCount();
+      oldBrowser?.popupAndRedirectBlocker.getBlockedPopupCount() ?? 0;
     let newBrowserPopupsBlocked =
       newBrowser.popupAndRedirectBlocker.getBlockedPopupCount();
     if (oldBrowserPopupsBlocked != newBrowserPopupsBlocked) {
@@ -2258,7 +2278,7 @@ export class Tabbrowser {
     }
 
     let oldBrowserRedirectBlocked =
-      oldBrowser.popupAndRedirectBlocker.isRedirectBlocked();
+      oldBrowser?.popupAndRedirectBlocker.isRedirectBlocked() ?? false;
     let newBrowserRedirectBlocked =
       newBrowser.popupAndRedirectBlocker.isRedirectBlocked();
     if (oldBrowserRedirectBlocked != newBrowserRedirectBlocked) {
@@ -2314,11 +2334,11 @@ export class Tabbrowser {
     if (!this.#previewMode) {
       newTab.recordTimeFromUnloadToReload();
       newTab.updateLastAccessed();
-      oldTab.updateLastAccessed();
+      oldTab?.updateLastAccessed();
       // if this is the foreground window, update the last-seen timestamps.
       if (this.documentGlobal == lazy.BrowserWindowTracker.getTopWindow()) {
         newTab.updateLastSeenActive();
-        oldTab.updateLastSeenActive();
+        oldTab?.updateLastSeenActive();
       }
 
       let oldFindBar = Tabbrowser.#findBars.get(oldTab);
@@ -2398,22 +2418,25 @@ export class Tabbrowser {
       newTab.dispatchEvent(event);
 
       // Check if switched repeatedly between tabs in the last minute
-      this.#checkIfShouldTriggerTabSelectMessage(oldTab, newTab);
-
-      this._tabAttrModified(oldTab, ["selected"]);
+      if (oldTab) {
+        this.#checkIfShouldTriggerTabSelectMessage(oldTab, newTab);
+        this._tabAttrModified(oldTab, ["selected"]);
+      }
       this._tabAttrModified(newTab, ["selected"]);
 
       this.#startMultiSelectChange();
       this.#multiSelectChangeSelected = true;
       this.clearMultiSelectedTabs();
-      if (this.#multiSelectChangeAdditions.size) {
+      if (oldTab && this.#multiSelectChangeAdditions.size) {
         // Some tab has been multiselected just before switching tabs.
         // The tab that was selected at that point should also be multiselected.
         this.addToMultiSelectedTabs(oldTab);
       }
 
-      if (!this.documentGlobal.gMultiProcessBrowser) {
-        this._adjustFocusBeforeTabSwitch(oldTab, newTab);
+      if (!useAsyncSwitcher) {
+        if (oldTab) {
+          this._adjustFocusBeforeTabSwitch(oldTab, newTab);
+        }
         this._adjustFocusAfterTabSwitch(newTab);
       }
 
@@ -2422,7 +2445,7 @@ export class Tabbrowser {
       // sync, notify it as if focus changed. Alternatively, if there is no
       // force update but the load context is not using remote tabs, there
       // can be a focus change due to the _adjustFocus above.
-      if (aForceUpdate || !this.documentGlobal.gMultiProcessBrowser) {
+      if (aForceUpdate || !useAsyncSwitcher) {
         this.documentGlobal.gURLBar.afterTabSwitchFocusChange();
       }
     }
@@ -2433,10 +2456,10 @@ export class Tabbrowser {
     // Enable touch events to start a native dragging
     // session to allow the user to easily drag the selected tab.
     // This is currently only supported on Windows.
-    oldTab.removeAttribute("touchdownstartsdrag");
+    oldTab?.removeAttribute("touchdownstartsdrag");
     newTab.setAttribute("touchdownstartsdrag", "true");
 
-    if (!this.documentGlobal.gMultiProcessBrowser) {
+    if (!useAsyncSwitcher) {
       this.document.commandDispatcher.unlock();
 
       let event = new this.documentGlobal.CustomEvent("TabSwitchDone", {
@@ -4220,7 +4243,7 @@ export class Tabbrowser {
     ownerTab ??= inBackground ? null : this.selectedTab;
 
     // if we're adding tabs, we're past interrupt mode, ditch the owner
-    if (this.selectedTab.owner) {
+    if (this.selectedTab?.owner) {
       this.selectedTab.owner = null;
     }
 
@@ -4431,7 +4454,7 @@ export class Tabbrowser {
 
     this.documentGlobal.gSharedTabWarning.tabAdded(t);
 
-    if (!inBackground) {
+    if (!inBackground || (insertTab && !this.selectedTab)) {
       this.selectedTab = t;
     }
     return t;
@@ -5543,6 +5566,7 @@ export class Tabbrowser {
       // the logic for both horizontal and vertical tabs in bug 1910097.
       if (
         select &&
+        this.selectedTab &&
         this.selectedTab.userContextId == userContextId &&
         !lazy.SessionStore.isTabRestoring(this.selectedTab) &&
         !this.tabContainer.verticalMode
@@ -6734,6 +6758,7 @@ export class Tabbrowser {
     // When 'closeWindowWithLastTab' pref is enabled, closing all tabs
     // can be considered equivalent to closing the window.
     if (
+      !this.#workspaceEnabled &&
       this.tabs.length == tabs.length &&
       (closeWindowWithLastTab ??
         Services.prefs.getBoolPref("browser.tabs.closeWindowWithLastTab"))
@@ -6867,7 +6892,9 @@ export class Tabbrowser {
    *   Passed on to `removeTab`.
    */
   removeCurrentTab(options) {
-    this.removeTab(this.selectedTab, options);
+    if (this.selectedTab) {
+      this.removeTab(this.selectedTab, options);
+    }
   }
 
   /**
@@ -7080,8 +7107,9 @@ export class Tabbrowser {
    */
   get #shouldCloseWindowWithLastTab() {
     return (
-      !this.documentGlobal.toolbar.visible ||
-      Services.prefs.getBoolPref("browser.tabs.closeWindowWithLastTab")
+      !this.#workspaceEnabled &&
+      (!this.documentGlobal.toolbar.visible ||
+        Services.prefs.getBoolPref("browser.tabs.closeWindowWithLastTab"))
     );
   }
 
@@ -7239,7 +7267,7 @@ export class Tabbrowser {
 
     var closeWindow = false;
     var newTab = false;
-    if (this.#isLastTabInWindow(aTab)) {
+    if (!this.#workspaceEnabled && this.#isLastTabInWindow(aTab)) {
       closeWindow =
         closeWindowWithLastTab ?? this.#shouldCloseWindowWithLastTab;
 
@@ -7429,6 +7457,11 @@ export class Tabbrowser {
     // update the UI early for responsiveness
     aTab.collapsed = true;
     this.#blurTab(aTab);
+    let entersEmptyWorkspace =
+      this.#workspaceEnabled && this.selectedTab == aTab;
+    if (entersEmptyWorkspace) {
+      this.#clearWorkspaceSelection();
+    }
 
     this._removingTabs.delete(aTab);
 
@@ -7484,7 +7517,9 @@ export class Tabbrowser {
     }
 
     // update tab positional properties and attributes
-    this.selectedTab._selected = true;
+    if (this.selectedTab) {
+      this.selectedTab._selected = true;
+    }
 
     // Removing the panel requires fixing up selectedPanel immediately
     // (see below), which would be hindered by the potentially expensive
@@ -7514,6 +7549,15 @@ export class Tabbrowser {
     aTab.linkedBrowser = null;
 
     panel.remove();
+
+    if (entersEmptyWorkspace && !this.selectedTab && !this.#windowIsClosing) {
+      this.#updateWorkspace();
+      this.#updateUserContextUIIndicator();
+      this.documentGlobal.gPermissionPanel.updateSharingIndicator();
+      this.updateTitlebar();
+      this.documentGlobal.XULBrowserWindow.setWorkspaceEmpty(true);
+      this.documentGlobal.gURLBar.select();
+    }
 
     // closeWindow might wait an arbitrary length of time if we're supposed
     // to warn about closing the window, so we'll just stop the tab close
@@ -7789,6 +7833,20 @@ export class Tabbrowser {
 
   #blurTab(aTab) {
     this.selectedTab = this._findTabToBlurTo(aTab);
+  }
+
+  #clearWorkspaceSelection() {
+    if (this._switcher) {
+      this._switcher.destroy();
+      this.document.commandDispatcher.unlock();
+    }
+    this.tabpanels.removeAttribute("pendingpaint");
+    this.tabpanels.clearSelectedPanel();
+    this.tabbox.setAttribute("selectedIndex", -1);
+    this.tabContainer.removeAttribute("value");
+    this.#selectedTab = null;
+    this.#selectedBrowser = null;
+    this._isBusy = false;
   }
 
   /**
@@ -8615,7 +8673,9 @@ export class Tabbrowser {
     // correct, and if we are in the midst of a tab switch, then the async
     // tab switcher will set the visually selected tab once the tab switch
     // has completed.
-    this.selectedTab._selected = true;
+    if (this.selectedTab) {
+      this.selectedTab._selected = true;
+    }
   }
 
   /**
@@ -9627,7 +9687,7 @@ export class Tabbrowser {
 
   /**
    * The selected tab and the visible multiselected tabs, in tab strip order.
-   * It's never empty; without multiselection, it holds the selected tab.
+   * Without multiselection, it holds the selected tab if there is one.
    * Setting it selects the first of the given tabs and multiselects the rest,
    * replacing the current multiselection.
    *
@@ -9635,6 +9695,9 @@ export class Tabbrowser {
    */
   get selectedTabs() {
     let { selectedTab } = this;
+    if (!selectedTab) {
+      return [];
+    }
     let tabs = ChromeUtils.nondeterministicGetWeakSetKeys(
       this.#multiSelectedTabsSet
     ).filter(Tabbrowser.#mayTabBeMultiselected);
@@ -9911,7 +9974,7 @@ export class Tabbrowser {
     }
 
     // Skip if chrome code has cancelled this or keyboard lock prevented
-    if (aEvent.defaultPrevented) {
+    if (aEvent.defaultPrevented || !this.selectedTab) {
       return;
     }
 
@@ -10754,11 +10817,11 @@ export class Tabbrowser {
   }
 
   on_activate() {
-    this.selectedTab.updateLastSeenActive();
+    this.selectedTab?.updateLastSeenActive();
   }
 
   on_deactivate() {
-    this.selectedTab.updateLastSeenActive();
+    this.selectedTab?.updateLastSeenActive();
   }
 
   on_change() {

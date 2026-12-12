@@ -2238,8 +2238,9 @@ class _SessionStore {
 
       if (isFullyLoaded && !winData.title) {
         winData.title =
-          tabbrowser.selectedBrowser.contentTitle ||
-          tabbrowser.selectedTab.label;
+          tabbrowser.selectedBrowser?.contentTitle ||
+          tabbrowser.selectedTab?.label ||
+          aWindow.document.title;
       }
 
       if (AppConstants.platform != "macosx") {

@@ -746,12 +746,10 @@ this.tabs = class extends ExtensionAPIPersistent {
               setContentTriggeringPrincipal(url, window.gBrowser, options);
             }
 
-            const currentTab = window.gBrowser.selectedTab;
-            const { frameLoader } = currentTab.linkedBrowser;
-            const currentTabSize = {
-              width: frameLoader.lazyWidth,
-              height: frameLoader.lazyHeight,
-            };
+            const frameLoader = window.gBrowser.selectedBrowser?.frameLoader;
+            const currentTabSize = frameLoader
+              ? { width: frameLoader.lazyWidth, height: frameLoader.lazyHeight }
+              : undefined;
 
             if (createProperties.openerTabId !== null) {
               options.ownerTab = tabTracker.getTab(

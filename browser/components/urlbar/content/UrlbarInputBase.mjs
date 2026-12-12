@@ -1077,18 +1077,29 @@ ${
    *        Whether the caller loaded a new document or not (e.g. location
    *        change from an anchor scroll or a pushState event).
    */
-  setURI({
-    uri = null,
-    dueToTabSwitch = false,
-    dueToSessionRestore = false,
-    hideSearchTerms = false,
-    isSameDocument = false,
-  } = {}) {
+  setURI(options = {}) {
     if (!this.#isAddressbar) {
       throw new Error(
         "Cannot set URI for UrlbarInput that is not an address bar"
       );
     }
+    if (!this.browserWindow.gBrowser.selectedBrowser) {
+      this.value = "";
+      this.toggleAttribute("usertyping", false);
+      this.setPageProxyState("invalid");
+      this._updateSearchModeUI(this.searchMode);
+      return;
+    }
+    this.#displayPageURI(options);
+  }
+
+  #displayPageURI({
+    uri = null,
+    dueToTabSwitch = false,
+    dueToSessionRestore = false,
+    hideSearchTerms = false,
+    isSameDocument = false,
+  }) {
     if (
       window.browsingContext.isDocumentPiP &&
       uri.spec.startsWith("about:blank")
@@ -3217,13 +3228,13 @@ ${
   }
 
   get overrideValue() {
-    return this.#isAddressbar
+    return this.#isAddressbar && this.browserWindow.gBrowser.selectedBrowser
       ? this.browserWindow.gBrowser.urlbarOverrideValue
-      : this._overrideValue;
+      : (this._overrideValue ?? null);
   }
 
   set overrideValue(val) {
-    if (this.#isAddressbar) {
+    if (this.#isAddressbar && this.browserWindow.gBrowser.selectedBrowser) {
       this.browserWindow.gBrowser.urlbarOverrideValue = val;
     } else {
       this._overrideValue = val;
@@ -3236,8 +3247,9 @@ ${
    * @param {string} value
    */
   #setTypedOverrideValue(value) {
-    if (this.#isAddressbar) {
-      this.browserWindow.gBrowser.selectedBrowser.urlbarOverride = {
+    let browser = this.browserWindow?.gBrowser?.selectedBrowser;
+    if (this.#isAddressbar && browser) {
+      browser.urlbarOverride = {
         value,
         typed: true,
       };
@@ -3254,7 +3266,7 @@ ${
   #replaceOverrideValue(value) {
     if (
       this.#isAddressbar &&
-      this.browserWindow.gBrowser.selectedBrowser.urlbarOverrideValueTyped
+      this.browserWindow.gBrowser.selectedBrowser?.urlbarOverrideValueTyped
     ) {
       this.#setTypedOverrideValue(value);
     } else {
@@ -3301,6 +3313,9 @@ ${
    * @param {MozBrowser} browser
    */
   getBrowserState(browser) {
+    if (!browser) {
+      return this.#noBrowserState;
+    }
     let state = this.#browserStates.get(browser);
     if (!state) {
       state = {};
@@ -5906,7 +5921,7 @@ ${
         ) ?? "0"
       );
       options.tabGroup =
-        this.browserWindow.gBrowser.selectedTab.group?.id ?? null;
+        this.browserWindow.gBrowser.selectedTab?.group?.id ?? null;
       const currentPageSpec = this.browserWindow.gBrowser.currentURI?.spec;
       // currentURI is transiently null during a tab-drag docshell swap
       // (Bug 2025776); omit currentPage rather than passing "" which fails
@@ -6357,6 +6372,7 @@ ${
    * @type {WeakMap<MozBrowser, object>}
    */
   #browserStates = new WeakMap();
+  #noBrowserState = {};
 
   get #selectedText() {
     return this.editor.selection.toStringWithFormat(

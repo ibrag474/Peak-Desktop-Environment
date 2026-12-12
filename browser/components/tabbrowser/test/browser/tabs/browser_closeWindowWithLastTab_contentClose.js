@@ -1,14 +1,13 @@
 "use strict";
 
 /**
- * Tests that a content-initiated window.close() on a window's last tab honors
- * browser.tabs.closeWindowWithLastTab.
+ * Tests a content-initiated window.close() on a workspace's last tab.
  */
 
 add_task(async function contentCloseLastTab() {
   await SpecialPowers.pushPrefEnv({
     set: [
-      ["browser.tabs.closeWindowWithLastTab", false],
+      ["browser.tabs.closeWindowWithLastTab", true],
       ["dom.allow_scripts_to_close_windows", true],
     ],
   });
@@ -22,17 +21,13 @@ add_task(async function contentCloseLastTab() {
 
   is(win.gBrowser.tabs.length, 1, "one tab in the new window");
 
-  let newTabOpened = BrowserTestUtils.waitForEvent(
-    win.gBrowser.tabContainer,
-    "TabOpen"
-  );
   SpecialPowers.spawn(win.gBrowser.selectedBrowser, [], () => {
     content.window.close();
   });
-  await newTabOpened;
+  await TestUtils.waitForCondition(() => win.gBrowser.tabs.length === 0);
 
   ok(!win.closed, "window stays open");
-  is(win.gBrowser.tabs.length, 1, "the tab was replaced by an empty one");
+  is(win.gBrowser.selectedTab, null, "there is no replacement tab");
 
   await BrowserTestUtils.closeWindow(win);
   await SpecialPowers.popPrefEnv();
@@ -103,15 +98,11 @@ add_task(async function popupTabsClosedByOpenerUnload() {
 
   is(win.gBrowser.tabs.length, 2, "opener tab plus popup tab");
 
-  let newTabOpened = BrowserTestUtils.waitForEvent(
-    win.gBrowser.tabContainer,
-    "TabOpen"
-  );
   win.gBrowser.removeTab(openerTab);
-  await newTabOpened;
+  await TestUtils.waitForCondition(() => win.gBrowser.tabs.length === 0);
 
   ok(!win.closed, "window stays open");
-  is(win.gBrowser.tabs.length, 1, "the tabs were replaced by an empty one");
+  is(win.gBrowser.selectedTab, null, "there is no replacement tab");
 
   await BrowserTestUtils.closeWindow(win);
   await SpecialPowers.popPrefEnv();

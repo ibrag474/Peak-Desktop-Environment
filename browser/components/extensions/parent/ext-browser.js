@@ -541,12 +541,11 @@ class TabTracker extends TabTrackerBase {
           // Save the size of the current tab, since the newly-created tab will
           // likely be active by the time the promise below resolves and the
           // event is dispatched.
-          const currentTab = nativeTab.documentGlobal.gBrowser.selectedTab;
-          const { frameLoader } = currentTab.linkedBrowser;
-          const currentTabSize = {
-            width: frameLoader.lazyWidth,
-            height: frameLoader.lazyHeight,
-          };
+          const frameLoader =
+            nativeTab.documentGlobal.gBrowser.selectedBrowser?.frameLoader;
+          const currentTabSize = frameLoader
+            ? { width: frameLoader.lazyWidth, height: frameLoader.lazyHeight }
+            : undefined;
 
           // We need to delay sending this event until the next tick, since the
           // tab can become selected immediately after "TabOpen", then onCreated

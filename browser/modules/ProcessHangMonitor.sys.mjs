@@ -295,7 +295,10 @@ export var ProcessHangMonitor = {
    * Find a active hang report for the given <browser> element.
    */
   findActiveReport(browser) {
-    let frameLoader = browser.frameLoader;
+    let frameLoader = browser?.frameLoader;
+    if (!frameLoader) {
+      return null;
+    }
     for (let report of this._activeReports.keys()) {
       if (report.isReportForBrowserOrChildren(frameLoader)) {
         return report;

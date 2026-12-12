@@ -749,7 +749,7 @@ export class UrlbarParentController {
       searchString,
       this.isPrivate
     );
-    if (fixupInfo) {
+    if (browser && fixupInfo) {
       this.browserWindow.gKeywordURIFixup.check(browser, fixupInfo);
     }
   }
@@ -857,6 +857,9 @@ export class UrlbarParentController {
     let browser =
       this.resolveTargetBrowser(browserId) ??
       this.browserWindow.gBrowser.selectedBrowser;
+    if (!browser && where == "current") {
+      where = "tab";
+    }
     this.#openTrustedLinkAndRecordSearch(
       url,
       where,
@@ -1078,15 +1081,23 @@ export class UrlbarParentController {
       }
       browser = this.browserWindow.gBrowser.selectedBrowser;
     }
-    params.resolveOnContentBrowserCreated =
-      UrlbarSession.claimBounceForLoad(browser);
+    let loadedBrowser = browser;
+    let claimBounce = UrlbarSession.claimBounceForLoad(browser);
+    params.resolveOnContentBrowserCreated = target => {
+      loadedBrowser = target;
+      claimBounce(target);
+    };
+
+    if (!browser && where == "current") {
+      where = "tab";
+    }
 
     let { url, postData, submission } = lazy.UrlbarUtils.loadRequestToUrl(
       loadRequest,
       searchData?.searchSource
     );
     if (!url) {
-      return { reverted: true, browserId: browser.browserId };
+      return { reverted: true, browserId: browser?.browserId };
     }
     params.postData = postData;
 
@@ -1113,7 +1124,7 @@ export class UrlbarParentController {
     // occurs in a new tab, we want focus to be restored to the content area
     // when the current tab is re-selected.
     if (!params.avoidBrowserFocus) {
-      browser.focus();
+      browser?.focus();
     }
 
     try {
@@ -1127,10 +1138,13 @@ export class UrlbarParentController {
       // the input should revert to the loaded URL.
       return {
         reverted: ex.result != Cr.NS_ERROR_LOAD_SHOWED_ERRORPAGE,
-        browserId: browser.browserId,
+        browserId: browser?.browserId,
       };
     }
-    return { reverted: false, browserId: browser.browserId };
+    return {
+      reverted: false,
+      browserId: (browser ?? loadedBrowser)?.browserId,
+    };
   }
 
   /**
@@ -1183,7 +1197,7 @@ export class UrlbarParentController {
   }) {
     let { gBrowser } = this.browserWindow;
     let prevTab = gBrowser.selectedTab;
-    let activeSplitView = prevTab.splitview;
+    let activeSplitView = prevTab?.splitview;
     let switched = lazy.URILoadingHelper.switchToTabHavingURI(
       this.browserWindow,
       Services.io.newURI(url),
@@ -1200,7 +1214,7 @@ export class UrlbarParentController {
     );
 
     if (switched) {
-      if (!activeSplitView && prevTab.isEmpty) {
+      if (!activeSplitView && prevTab?.isEmpty) {
         gBrowser.removeTab(prevTab);
       }
       if (!heuristic) {
@@ -1275,7 +1289,11 @@ export class UrlbarParentController {
     }
 
     // No point in setting this if we are loading in a new window.
-    if (where != "window" && this.browserWindow.gInitialPages.includes(url)) {
+    if (
+      browser &&
+      where != "window" &&
+      this.browserWindow.gInitialPages.includes(url)
+    ) {
       browser.initialPageLoadedFromUserAction = url;
     }
 
@@ -1290,8 +1308,9 @@ export class UrlbarParentController {
     // TODO: When bug 1498553 is resolved, we should be able to
     // remove the !triggeringPrincipal condition here.
     if (
-      !params.triggeringPrincipal ||
-      params.triggeringPrincipal.isSystemPrincipal
+      browser &&
+      (!params.triggeringPrincipal ||
+        params.triggeringPrincipal.isSystemPrincipal)
     ) {
       // Reset DOS mitigations for the basic auth prompt.
       delete browser.authPromptAbuseCounter;

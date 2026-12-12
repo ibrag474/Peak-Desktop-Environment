@@ -447,7 +447,7 @@ ChromeUtils.defineLazyGetter(this, "PopupNotifications", () => {
       return (
         (urlBarEdited && gURLBar.focused) ||
         (gURLBar.getAttribute("pageproxystate") != "valid" &&
-          gBrowser.selectedBrowser.awaitingSetURI) ||
+          gBrowser.selectedBrowser?.awaitingSetURI) ||
         shouldSuppressPopupNotifications()
       );
     };
@@ -612,7 +612,7 @@ XPCOMUtils.defineLazyPreferenceGetter(
   "print.enabled",
   false,
   (aPref, aOldVal, aNewVal) => {
-    updatePrintCommands(aNewVal);
+    updatePrintCommands(aNewVal && !!gBrowser?.selectedTab);
   }
 );
 
@@ -755,7 +755,7 @@ function shouldSuppressPopupNotifications() {
   // don't cover up the prompt.
   return (
     window.windowState == window.STATE_MINIMIZED ||
-    gBrowser?.selectedBrowser.hasAttribute("tabDialogShowing") ||
+    gBrowser?.selectedBrowser?.hasAttribute("tabDialogShowing") ||
     gDialogBox?.isOpen ||
     WindowLock.isWindowLocked(window)
   );
@@ -881,7 +881,7 @@ function UpdateBackForwardCommands(aWebNavigation) {
 
   var backDisabled = backCommand.hasAttribute("disabled");
   var forwardDisabled = forwardCommand.hasAttribute("disabled");
-  if (backDisabled == aWebNavigation.canGoBack) {
+  if (backDisabled == !!aWebNavigation?.canGoBack) {
     if (backDisabled) {
       backCommand.removeAttribute("disabled");
     } else {
@@ -889,7 +889,7 @@ function UpdateBackForwardCommands(aWebNavigation) {
     }
   }
 
-  if (forwardDisabled == aWebNavigation.canGoForward) {
+  if (forwardDisabled == !!aWebNavigation?.canGoForward) {
     if (forwardDisabled) {
       forwardCommand.removeAttribute("disabled");
     } else {
@@ -2020,6 +2020,51 @@ var XULBrowserWindow = {
     ));
   },
 
+  setWorkspaceEmpty(empty) {
+    for (let id of [
+      "cmd_close",
+      "cmd_toggleMute",
+      "Browser:SavePage",
+      "Browser:SendLink",
+      "Browser:AddBookmarkAs",
+      "Browser:DuplicateTab",
+      "Browser:CopyTabURL",
+      "View:PageInfo",
+    ]) {
+      document.getElementById(id).toggleAttribute("disabled", empty);
+    }
+    updatePrintCommands(!empty && gPrintEnabled);
+    if (!empty) {
+      return;
+    }
+
+    UpdateBackForwardCommands(null);
+    this.isBusy = this.busyUI = false;
+    this.stopCommand.setAttribute("disabled", "true");
+    this.reloadCommand.setAttribute("disabled", "true");
+    CombinedStopReload.switchToReload();
+    window.setCursor("auto");
+    this.setDefaultStatus("");
+    this.setOverLink("", { hideStatusPanelImmediately: true });
+
+    this._updateElementsForContentType();
+    for (let element of this._elementsForViewSource) {
+      element.setAttribute("disabled", "true");
+    }
+    for (let panel of document.querySelectorAll(
+      ":is(panel, menupopup):is([tabspecific='true'], [locationspecific='true'])"
+    )) {
+      if (panel.state != "closed") {
+        panel.hidePopup();
+      }
+    }
+    gIdentityHandler.hidePopup();
+    gPermissionPanel.hidePopup();
+    gURLBar.view.close();
+    gURLBar.handleRevert();
+    updateBookmarkToolbarVisibility();
+  },
+
   setDefaultStatus(status) {
     this.defaultStatus = status;
     StatusPanel.update();
@@ -2434,7 +2479,7 @@ var XULBrowserWindow = {
     let browser = gBrowser.selectedBrowser;
 
     let isText =
-      browser.documentContentType &&
+      browser?.documentContentType &&
       BrowserUtils.mimeTypeIsTextBased(browser.documentContentType);
     for (let element of this._elementsForTextBasedTypes) {
       if (isText) {
@@ -2447,7 +2492,7 @@ var XULBrowserWindow = {
     // Always enable find commands in PDF documents, otherwise do it only for
     // text documents whose location is not in the blacklist.
     let enableFind =
-      browser.contentPrincipal?.spec == "resource://pdf.js/web/viewer.html" ||
+      browser?.contentPrincipal?.spec == "resource://pdf.js/web/viewer.html" ||
       (isText && BrowserUtils.canFindInPage(gBrowser.currentURI.spec));
     for (let element of this._elementsForFind) {
       if (enableFind) {
@@ -2458,9 +2503,8 @@ var XULBrowserWindow = {
     }
 
     if (
-      TranslationsParent.isFullPageTranslationsRestrictedForPage(
-        gBrowser.selectedBrowser
-      )
+      !browser ||
+      TranslationsParent.isFullPageTranslationsRestrictedForPage(browser)
     ) {
       this._menuItemForTranslations.setAttribute("disabled", "true");
     } else {

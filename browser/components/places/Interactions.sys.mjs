@@ -456,7 +456,7 @@ class _Interactions {
     }
 
     if (!browser) {
-      browser = activeWindow.gBrowser.selectedTab.linkedBrowser;
+      browser = activeWindow.gBrowser.selectedBrowser;
     }
 
     let interaction = interactions.get(browser);
@@ -567,7 +567,7 @@ class _Interactions {
   handleEvent(event) {
     switch (event.type) {
       case "TabSelect":
-        this.#onTabSelect(event.detail.previousTab.linkedBrowser);
+        this.#onTabSelect(event.detail.previousTab?.linkedBrowser);
         break;
       case "activate":
         this.#onActivateWindow(event.target);

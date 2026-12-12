@@ -261,9 +261,7 @@ add_task(async function test_tab_events_incognito_monitored() {
         "Expected onAttached new window id"
       );
 
-      browser.test.log(
-        "Close the new window by moving the tab into former window"
-      );
+      browser.test.log("Move the tab back into the former window");
       await browser.tabs.move(tab.id, { index: 1, windowId });
       [detached, attached] = await expectEvents(["onDetached", "onAttached"]);
 
@@ -299,10 +297,11 @@ add_task(async function test_tab_events_incognito_monitored() {
         "Expected onAttached new window id"
       );
       browser.test.assertEq(tab.incognito, incognito, "Tab is incognito");
+      await browser.windows.remove(window.id);
 
       browser.test.log("Remove the tab");
       await browser.tabs.remove(tab.id);
-      browser.windows.remove(windowId);
+      await browser.windows.remove(windowId);
 
       browser.test.notifyPass("tabs-events");
     } catch (e) {
@@ -574,21 +573,53 @@ add_task(async function testTabCreateRelated() {
 
 add_task(async function testLastTabRemoval() {
   await SpecialPowers.pushPrefEnv({
-    set: [["browser.tabs.closeWindowWithLastTab", false]],
+    set: [["browser.tabs.closeWindowWithLastTab", true]],
   });
 
-  async function background() {
-    let windowId;
-    browser.tabs.onCreated.addListener(tab => {
+  function background() {
+    browser.test.onMessage.addListener(async () => {
+      const [{ id, windowId }] = await browser.tabs.query({
+        currentWindow: true,
+        active: true,
+      });
+      const removed = new Promise(resolve => {
+        browser.tabs.onRemoved.addListener(function listener(tabId, info) {
+          if (id == tabId) {
+            browser.tabs.onRemoved.removeListener(listener);
+            resolve(info);
+          }
+        });
+      });
+      await browser.tabs.remove(id);
+      const info = await removed;
+      browser.test.assertEq(
+        windowId,
+        info.windowId,
+        "The last tab was removed"
+      );
+      browser.test.assertFalse(info.isWindowClosing, "The window stays open");
+      const tabs = await browser.tabs.query({ windowId });
+      browser.test.assertEq(0, tabs.length, "The window has zero tabs");
+
+      const created = new Promise(resolve => {
+        browser.tabs.onCreated.addListener(function listener(tab) {
+          browser.tabs.onCreated.removeListener(listener);
+          resolve(tab);
+        });
+      });
+      const tab = await browser.tabs.create({ windowId, url: "about:blank" });
       browser.test.assertEq(
         windowId,
         tab.windowId,
-        "expecting onCreated after onRemoved on the same window"
+        "The tab opens in the empty window"
       );
-      browser.test.sendMessage("tabCreated", `${tab.width}x${tab.height}`);
-    });
-    browser.tabs.onRemoved.addListener((tabId, info) => {
-      windowId = info.windowId;
+      browser.test.assertEq(
+        tab.id,
+        (await created).id,
+        "onCreated reports the tab"
+      );
+      browser.test.assertTrue(tab.active, "The new tab is active");
+      browser.test.notifyPass("last-tab-removal");
     });
   }
 
@@ -600,22 +631,16 @@ add_task(async function testLastTabRemoval() {
   });
 
   let newWin = await BrowserTestUtils.openNewBrowserWindow();
+  await SimpleTest.promiseFocus(newWin);
   await extension.startup();
-
-  const oldBrowser = newWin.gBrowser.selectedBrowser;
-  const expectedDims = `${oldBrowser.clientWidth}x${oldBrowser.clientHeight}`;
-  BrowserTestUtils.removeTab(newWin.gBrowser.selectedTab);
-
-  const actualDims = await extension.awaitMessage("tabCreated");
-  is(
-    actualDims,
-    expectedDims,
-    "created tab reports a size same to the removed last tab"
-  );
-
-  await extension.unload();
-  await BrowserTestUtils.closeWindow(newWin);
-  await SpecialPowers.popPrefEnv();
+  try {
+    extension.sendMessage("test");
+    await extension.awaitFinish("last-tab-removal");
+  } finally {
+    await extension.unload();
+    await BrowserTestUtils.closeWindow(newWin);
+    await SpecialPowers.popPrefEnv();
+  }
 });
 
 add_task(async function testTabActivationEvent() {
@@ -699,6 +724,7 @@ add_task(async function testTabActivationEvent() {
       ]);
 
       await browser.tabs.remove(tab2.id);
+      await browser.windows.remove(tab2.windowId);
 
       browser.test.notifyPass("tabs-events");
     } catch (e) {
