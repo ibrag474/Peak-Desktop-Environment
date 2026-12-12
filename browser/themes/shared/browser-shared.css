@@ -612,20 +612,53 @@ body {
   --toolbar-edge-padding: 4px;
 }
 
+#workspace-bottom-bar {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  align-items: center;
+
+  @media (forced-colors) {
+    background-color: var(--background-color-canvas);
+    color: var(--text-color);
+  }
+
+  @media not (forced-colors) {
+    --tab-text-color: var(--color-gray-0);
+    --tab-text-color-hover: var(--tab-text-color);
+
+    /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens -- Peak's workspace bottom bar color. */
+    background-color: #191919;
+    color: var(--tab-text-color);
+  }
+}
+
+#workspace-quick-access {
+  min-inline-size: 0;
+  max-inline-size: 30%;
+
+  @media not (forced-colors) {
+    --toolbarbutton-icon-fill: currentColor;
+  }
+
+  &:empty {
+    display: none;
+  }
+}
+
+#workspace-clock {
+  flex: none;
+  margin-inline: var(--space-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 #TabsToolbar {
-  :root[workspace-window] & {
-    position: fixed;
-    inset-inline: 0;
-    inset-block-end: 0;
-
-    @media not (forced-colors) {
-      --tab-text-color: var(--color-gray-0);
-      --tab-text-color-hover: var(--tab-text-color);
-
-      /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens -- Peak's workspace tab strip color. */
-      background-color: #191919;
-      color: var(--tab-text-color);
-    }
+  #workspace-bottom-bar > & {
+    min-width: 0;
+    align-self: stretch;
+    background-color: inherit;
+    color: inherit;
 
     > :is(
       .titlebar-spacer,

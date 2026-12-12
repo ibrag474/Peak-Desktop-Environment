@@ -37,6 +37,9 @@ tabbrowser-workspace-close-tab =
     .aria-label = { tabbrowser-manager-close-tab.tooltiptext }
     .title = { tabbrowser-manager-close-tab.tooltiptext }
 
+tabbrowser-workspace-quick-access =
+    .aria-label = Quick access bookmarks
+
 ## Tooltips for tab audio control
 ## Variables:
 ##   $tabCount (Number): The number of tabs that will be affected.
