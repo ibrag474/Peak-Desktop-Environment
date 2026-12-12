@@ -208,7 +208,7 @@ var PointerlockFsWarning = {
     // If the user clicked buttons in the warning box, it would have
     // been focused, and any key events would be directed at the (now
     // hidden) chrome document instead of the target document.
-    gBrowser.selectedBrowser.focus();
+    (gBrowser.selectedBrowser ?? gURLBar).focus();
   },
 
   // State could be one of "onscreen", "ontop", "hiding", and

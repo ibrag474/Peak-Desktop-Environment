@@ -297,7 +297,7 @@ export class MozTabbrowserTabs extends MozElements.TabsBase {
 
     // In some cases (e.g. by selecting a tab in a collapsed tab group),
     // changing the selected tab may cause a tab to appear/disappear.
-    if (previousTab.group?.collapsed || newTab.group?.collapsed) {
+    if (previousTab?.group?.collapsed || newTab.group?.collapsed) {
       this._invalidateCachedVisibleTabs();
     }
     this._handleTabSelect();

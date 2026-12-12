@@ -156,22 +156,21 @@ add_task(async function () {
   info("Close the selectable hidden tab");
   gBrowser.removeTab(firefoxViewTab);
 
-  info(
-    "Close the last visible tab and make sure we still get a visible tab with browser.tabs.closeWindowWithLastTab = false"
-  );
+  info("Close the last visible tab and leave the hidden tab in place");
   await SpecialPowers.pushPrefEnv({
     set: [["browser.tabs.closeWindowWithLastTab", false]],
   });
   gBrowser.removeTab(testTab);
-  is(gBrowser.visibleTabs.length, 1, "a new visible tab was opened");
-  is(gBrowser.tabs.length, 2, "we have two tabs in total");
+  is(gBrowser.visibleTabs.length, 0, "there is no replacement tab");
+  is(gBrowser.tabs.length, 1, "only the hidden tab is left");
   is(
     gBrowser.openTabs.length,
-    2,
+    1,
     "number of tabs to be considered open (step 8)"
   );
   ok(origTab.hidden, "original tab is still hidden");
   ok(!origTab.selected, "original tab is not selected");
-  gBrowser.removeTab(origTab);
+  gBrowser.selectedTab = origTab;
+  is(gBrowser.visibleTabs[0], origTab, "selecting the original tab shows it");
   await SpecialPowers.popPrefEnv();
 });

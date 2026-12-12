@@ -368,6 +368,10 @@ var BrowserCommands = {
       return;
     }
 
+    if (!gBrowser.selectedTab) {
+      return;
+    }
+
     // In a multi-select context, close all selected tabs
     // pinned tabs excluded if closed using keyboard
     if (gBrowser.multiSelectedTabsCount) {
@@ -398,7 +402,6 @@ var BrowserCommands = {
       return;
     }
 
-    // If the current tab is the last one, this will close the window.
     gBrowser.removeCurrentTab({
       animate: true,
       metricsContext: gBrowser.TabMetrics.userTriggeredContext(

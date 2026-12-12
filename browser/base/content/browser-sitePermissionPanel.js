@@ -297,7 +297,7 @@ var gPermissionPanel = {
    */
   updateSharingIndicator() {
     let browser = gBrowser.selectedBrowser;
-    this._sharingState = browser._sharingState;
+    this._sharingState = browser?._sharingState;
 
     this._webRTCSharingIcon.removeAttribute("paused");
     this._webRTCSharingIcon.removeAttribute("sharing");
