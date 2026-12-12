@@ -452,6 +452,10 @@
     box-shadow: var(--box-shadow-level-2);
     z-index: var(--workspace-z, 1);
 
+    &[workspace-minimized] {
+      display: none;
+    }
+
     &.deck-selected {
       border-color: var(--focus-outline-color);
     }
@@ -462,7 +466,7 @@
     }
 
     .workspace-title,
-    .workspace-close {
+    .workspace-window-control {
       display: block;
       appearance: none;
       border: 0;
@@ -496,15 +500,29 @@
       }
     }
 
-    .workspace-close {
+    .workspace-window-control {
+      flex: none;
+
       &::before {
         content: "";
         display: block;
         inline-size: var(--icon-size);
         block-size: var(--icon-size);
         background-color: currentColor;
-        mask: url("chrome://global/skin/icons/close.svg") center / contain no-repeat;
+        mask: var(--workspace-control-icon) center / contain no-repeat;
       }
+    }
+
+    .workspace-minimize {
+      --workspace-control-icon: url("chrome://global/skin/icons/minus.svg");
+    }
+
+    .workspace-maximize {
+      --workspace-control-icon: url("chrome://browser/skin/fullscreen.svg");
+    }
+
+    .workspace-close {
+      --workspace-control-icon: url("chrome://global/skin/icons/close.svg");
     }
 
     > .workspace-resize-frame {
@@ -587,6 +605,28 @@
 
       &[data-direction="se"] {
         scale: -1;
+      }
+    }
+
+    &[workspace-maximized] {
+      inset-block-start: 0;
+      inset-inline-start: 0;
+      inline-size: 100%;
+      block-size: max(0px, 100% - var(--workspace-dock-height, 0px));
+      border-radius: 0;
+      box-shadow: none;
+
+      > .workspace-resize-frame {
+        display: none;
+      }
+
+      .workspace-title {
+        cursor: default;
+        touch-action: auto;
+      }
+
+      .workspace-maximize {
+        --workspace-control-icon: url("chrome://browser/skin/fullscreen-exit.svg");
       }
     }
   }

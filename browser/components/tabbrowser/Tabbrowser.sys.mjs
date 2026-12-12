@@ -308,6 +308,18 @@ export class Tabbrowser {
       this.tabContainer.addEventListener("TabShow", this);
       this.tabContainer.addEventListener("TabAttrModified", this);
       this.document.addEventListener("fullscreenchange", this);
+      this.#workspaceDockObserver = new this.documentGlobal.ResizeObserver(
+        ([dock]) => {
+          this.tabpanels.style.setProperty(
+            "--workspace-dock-height",
+            `${dock.borderBoxSize[0].blockSize}px`
+          );
+        }
+      );
+      this.#workspaceDockObserver.observe(
+        this.document.getElementById("workspace-bottom-bar"),
+        { box: "border-box" }
+      );
       this.#syncWorkspacePanel(this.selectedTab);
       this.#updateWorkspace();
     }
@@ -582,6 +594,7 @@ export class Tabbrowser {
   #workspaceNextSlot = 0;
   #workspaceTopZ = 1;
   #workspaceFrontTab = null;
+  #workspaceDockObserver;
 
   get workspaceEnabled() {
     return this.#workspaceEnabled;
@@ -2182,6 +2195,14 @@ export class Tabbrowser {
 
     let newTab = this.getTabForBrowser(newBrowser);
     this.#syncWorkspacePanel(newTab);
+    const workspaceEntry = this.#workspaceTabs.get(newTab);
+    if (
+      workspaceEntry?.minimized &&
+      newBrowser != oldBrowser &&
+      !this.#previewMode
+    ) {
+      this.#setWorkspaceMinimized(workspaceEntry, false);
+    }
     this.#updateWorkspace(newTab);
 
     let timerId;
@@ -10063,6 +10084,10 @@ export class Tabbrowser {
 
   on_framefocusrequested(aEvent) {
     let tab = this.getTabForBrowser(aEvent.target);
+    if (this.#workspaceTabs.get(tab)?.minimized) {
+      aEvent.preventDefault();
+      return;
+    }
     if (!tab || tab == this.selectedTab) {
       // Let the focus manager try to do its thing by not calling
       // preventDefault(). It will still raise the window if appropriate.
@@ -10090,6 +10115,78 @@ export class Tabbrowser {
     );
   }
 
+  restoreWorkspaceTab(tab) {
+    const entry = this.#workspaceTabs.get(tab);
+    if (!entry?.minimized || tab.closing || tab.hidden) {
+      return false;
+    }
+    if (tab != this.selectedTab) {
+      this.selectedTab = tab;
+    } else {
+      this.#setWorkspaceMinimized(entry, false);
+      this.#updateWorkspace();
+    }
+    return true;
+  }
+
+  #setWorkspaceMinimized(entry, minimized) {
+    entry.minimized = minimized;
+    entry.panel.toggleAttribute("workspace-minimized", minimized);
+  }
+
+  #minimizeWorkspaceTab(tab, entry) {
+    this.#setWorkspaceMinimized(entry, true);
+    if (tab == this.#workspaceFrontTab) {
+      this.#workspaceFrontTab = null;
+    }
+    if (tab == this.selectedTab) {
+      let nextTab;
+      let nextZ = 0;
+      for (const [candidate, other] of this.#workspaceTabs) {
+        if (
+          !other.minimized &&
+          !candidate.hidden &&
+          !candidate.closing &&
+          other.zIndex > nextZ
+        ) {
+          nextTab = candidate;
+          nextZ = other.zIndex;
+        }
+      }
+      if (nextTab) {
+        this.selectedTab = nextTab;
+      }
+      if (tab != this.selectedTab) {
+        return;
+      }
+      tab.focus();
+    }
+    this.#updateWorkspace();
+  }
+
+  #toggleWorkspaceMaximized(entry, maximizeButton) {
+    const { panel } = entry;
+    const maximized = !entry.maximized;
+    if (maximized) {
+      entry.cancelDrag();
+      entry.cancelResize();
+      const bounds = this.tabpanels.getBoundingClientRect();
+      const rect = panel.getBoundingClientRect();
+      const rtl =
+        this.documentGlobal.getComputedStyle(this.tabpanels).direction == "rtl";
+      entry.geometry = this.#getWorkspaceGeometry(rect, bounds, rtl);
+      this.#applyWorkspaceGeometry(entry);
+    }
+    entry.maximized = maximized;
+    panel.toggleAttribute("workspace-maximized", maximized);
+    this.document.l10n.setAttributes(
+      maximizeButton,
+      maximized
+        ? "tabbrowser-workspace-restore-window"
+        : "tabbrowser-workspace-maximize-window"
+    );
+  }
+
   #syncWorkspacePanel(tab) {
     if (!this.#workspaceEnabled || tab.closing || !tab.isConnected) {
       return;
@@ -10111,11 +10208,7 @@ export class Tabbrowser {
         this.tabpanels.appendChild(panel);
       }
 
-      for (const property of [
-        "--workspace-x",
-        "--workspace-y",
-        "--workspace-z",
-      ]) {
+      for (const property of ["--workspace-x", "--workspace-y"]) {
         const value = oldPanel?.style.getPropertyValue(property);
         if (value) {
           panel.style.setProperty(property, value);
@@ -10134,7 +10227,10 @@ export class Tabbrowser {
         "--workspace-start-y",
         `${slot ? 23 - (slot - 1) * 2.5 : 6}%`
       );
+      panel.style.setProperty("--workspace-z", entry.zIndex);
       panel.toggleAttribute("workspace-panel", !tab.hidden);
+      panel.toggleAttribute("workspace-minimized", entry.minimized);
+      panel.toggleAttribute("workspace-maximized", entry.maximized);
       panel.prepend(entry.titleBar);
       panel.appendChild(entry.resizeFrame);
       browser?.addEventListener("focus", entry.activate);
@@ -10145,6 +10241,7 @@ export class Tabbrowser {
       if (
         browser &&
         !tab.hidden &&
+        !entry.minimized &&
         !this.document.hidden &&
         this.tabpanels.hasAttribute("workspace")
       ) {
@@ -10155,6 +10252,7 @@ export class Tabbrowser {
 
   #detachWorkspacePanel(entry) {
     entry.browser?.removeEventListener("focus", entry.activate);
+    entry.cancelDrag();
     entry.cancelResize();
     entry.resizeFrame.remove();
     entry.titleBar.remove();
@@ -10163,6 +10261,8 @@ export class Tabbrowser {
       return;
     }
     entry.panel.removeAttribute("workspace-panel");
+    entry.panel.removeAttribute("workspace-minimized");
+    entry.panel.removeAttribute("workspace-maximized");
     for (const property of [
       "--workspace-start-x",
       "--workspace-start-y",
@@ -10216,14 +10316,16 @@ export class Tabbrowser {
       !!selected && !selectedTab.hidden && !this.document.fullscreenElement;
     this.tabpanels.toggleAttribute("workspace", show);
 
-    if (show && this.#workspaceFrontTab != selectedTab) {
+    if (show && !selected.minimized && this.#workspaceFrontTab != selectedTab) {
       this.#workspaceFrontTab = selectedTab;
-      selected.panel.style.setProperty("--workspace-z", ++this.#workspaceTopZ);
+      selected.zIndex = ++this.#workspaceTopZ;
+      selected.panel.style.setProperty("--workspace-z", selected.zIndex);
     }
     const active = show && !this.document.hidden;
     for (const [tab, entry] of this.#workspaceTabs) {
-      const visible = active && !tab.hidden && !tab.closing;
+      const visible = active && !entry.minimized && !tab.hidden && !tab.closing;
       if (!visible) {
+        entry.cancelDrag();
         entry.cancelResize();
       }
       if (entry.browser) {
@@ -10270,6 +10372,15 @@ export class Tabbrowser {
     }
   }
 
+  #getWorkspaceGeometry(rect, bounds, rtl) {
+    return {
+      x: rtl ? bounds.right - rect.right : rect.left - bounds.left,
+      y: rect.top - bounds.top,
+      width: rect.width,
+      height: rect.height,
+    };
+  }
+
   #addWorkspaceResizeHandles(entry, focusBrowser) {
     const html = "http://www.w3.org/1999/xhtml";
     const frame = this.document.createElementNS(html, "div");
@@ -10287,7 +10398,13 @@ export class Tabbrowser {
     frame.addEventListener("pointerdown", event => {
       const handle = event.target;
       const direction = handle.dataset.direction;
-      if (event.button != 0 || !event.isPrimary || resize || !direction) {
+      if (
+        event.button != 0 ||
+        !event.isPrimary ||
+        entry.maximized ||
+        resize ||
+        !direction
+      ) {
         return;
       }
 
@@ -10314,12 +10431,8 @@ export class Tabbrowser {
           bounds.height,
           parseFloat(style.getPropertyValue("--workspace-min-height"))
         ),
-        geometry: entry.geometry ?? {
-          x: rtl ? bounds.right - rect.right : rect.left - bounds.left,
-          y: rect.top - bounds.top,
-          width: rect.width,
-          height: rect.height,
-        },
+        geometry:
+          entry.geometry ?? this.#getWorkspaceGeometry(rect, bounds, rtl),
       };
       handle.setPointerCapture(resize.id);
     });
@@ -10398,14 +10511,26 @@ export class Tabbrowser {
     const html = "http://www.w3.org/1999/xhtml";
     const titleBar = this.document.createElementNS(html, "div");
     const title = this.document.createElementNS(html, "button");
+    const minimize = this.document.createElementNS(html, "button");
+    const maximize = this.document.createElementNS(html, "button");
     const close = this.document.createElementNS(html, "button");
     titleBar.className = "workspace-titlebar";
     title.className = "workspace-title";
     title.textContent = tab.label;
-    close.className = "workspace-close";
+    minimize.className = "workspace-window-control workspace-minimize";
+    maximize.className = "workspace-window-control workspace-maximize";
+    close.className = "workspace-window-control workspace-close";
+    this.document.l10n.setAttributes(
+      minimize,
+      "tabbrowser-workspace-minimize-window"
+    );
+    this.document.l10n.setAttributes(
+      maximize,
+      "tabbrowser-workspace-maximize-window"
+    );
     this.document.l10n.setAttributes(close, "tabbrowser-workspace-close-tab");
     close.addEventListener("click", () => this.removeTab(tab));
-    titleBar.append(title, close);
+    titleBar.append(title, minimize, maximize, close);
 
     const activate = () => {
       if (tab != this.selectedTab && !tab.closing) {
@@ -10426,6 +10551,9 @@ export class Tabbrowser {
     const entry = {
       titleBar,
       title,
+      minimized: false,
+      maximized: false,
+      zIndex: 1,
       activate: () => {
         if (entry.active) {
           activate();
@@ -10434,10 +10562,17 @@ export class Tabbrowser {
       slot: this.#workspaceNextSlot++,
     };
     title.addEventListener("click", focusBrowser);
+    minimize.addEventListener("click", () =>
+      this.#minimizeWorkspaceTab(tab, entry)
+    );
+    maximize.addEventListener("click", () => {
+      this.#toggleWorkspaceMaximized(entry, maximize);
+      activate();
+    });
 
     let drag;
     title.addEventListener("pointerdown", event => {
-      if (event.button != 0 || drag) {
+      if (event.button != 0 || entry.maximized || drag) {
         return;
       }
       const { panel } = entry;
@@ -10487,12 +10622,18 @@ export class Tabbrowser {
         `${(100 * y) / drag.bounds.height}%`
       );
     });
+    entry.cancelDrag = () => {
+      if (drag) {
+        const { id } = drag;
+        drag = null;
+        if (title.hasPointerCapture(id)) {
+          title.releasePointerCapture(id);
+        }
+      }
+    };
     const endDrag = event => {
       if (event.pointerId == drag?.id) {
-        if (title.hasPointerCapture(drag.id)) {
-          title.releasePointerCapture(drag.id);
-        }
-        drag = null;
+        entry.cancelDrag();
       }
     };
     title.addEventListener("pointerup", endDrag);
@@ -10900,6 +11041,7 @@ export class Tabbrowser {
       this.tabContainer.removeEventListener("TabShow", this);
       this.tabContainer.removeEventListener("TabAttrModified", this);
       this.document.removeEventListener("fullscreenchange", this);
+      this.#workspaceDockObserver.disconnect();
     }
     this.documentGlobal.removeEventListener("framefocusrequested", this);
     this.documentGlobal.removeEventListener("activate", this);
