@@ -55,6 +55,9 @@ tabbrowser-workspace-quick-access =
 tabbrowser-workspace-settings =
     .aria-label = Settings
     .tooltiptext = Settings
+tabbrowser-workspace-terminal =
+    .aria-label = Terminal
+    .tooltiptext = Terminal
 
 ## Tooltips for tab audio control
 ## Variables:

@@ -734,6 +734,81 @@ BrowserGlue.prototype = {
         .catch(console.error);
     };
     Services.obs.addObserver(authorize, "http-on-modify-request");
+    this._startPeakTerminalSession();
+  },
+
+  _startPeakTerminalSession() {
+    const path = Services.env.get("PEAK_TERMINAL_SESSION_FILE");
+    if (!path) {
+      return;
+    }
+
+    const origin = "http://127.0.0.2:3801";
+    const endpoint = `${origin}/api/apps/terminal/v1/session`;
+    const encoder = new TextEncoder();
+    const key = IOUtils.read(path, { maxBytes: 43 })
+      .then(async bytes => {
+        await IOUtils.remove(path);
+        if (!/^[\w-]{43}$/.test(new TextDecoder().decode(bytes))) {
+          return null;
+        }
+        return crypto.subtle.importKey(
+          "raw",
+          bytes,
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["sign"]
+        );
+      })
+      .catch(() => null);
+
+    const authorize = subject => {
+      const channel = subject.QueryInterface(Ci.nsIHttpChannel);
+      if (channel.URI.spec !== endpoint || channel.requestMethod !== "POST") {
+        return;
+      }
+      const { loadInfo } = channel;
+      const context =
+        BrowsingContext.get(loadInfo.associatedBrowsingContextID) ??
+        loadInfo.browsingContext;
+      if (
+        loadInfo.loadingPrincipal?.originNoSuffix !== origin ||
+        !context ||
+        context.parent ||
+        context.currentWindowGlobal?.documentPrincipal.originNoSuffix !== origin
+      ) {
+        return;
+      }
+      let challenge;
+      try {
+        challenge = channel.getRequestHeader("X-Peak-Terminal-Challenge");
+      } catch {
+        return;
+      }
+      if (!/^[\w-]{43}$/.test(challenge)) {
+        return;
+      }
+
+      channel.suspend();
+      key
+        .then(async credential => {
+          if (credential) {
+            const signature = await crypto.subtle.sign(
+              "HMAC",
+              credential,
+              encoder.encode(`${challenge}\n${endpoint}`)
+            );
+            channel.setRequestHeader(
+              "X-Peak-Terminal-Proof",
+              new Uint8Array(signature).toHex(),
+              false
+            );
+          }
+        })
+        .finally(() => channel.resume())
+        .catch(console.error);
+    };
+    Services.obs.addObserver(authorize, "http-on-modify-request");
   },
 
   // the first browser window has finished initializing

@@ -22,7 +22,7 @@ export function startWorkspaceQuickAccess(strip) {
       Array.from(strip.children, button => [button.dataset.guid, button])
     );
     let next = strip.firstElementChild;
-    for (const { guid, title, url, l10nId } of entries) {
+    for (const { guid, title, url, l10nId, image } of entries) {
       let button = buttons.get(guid);
       if (!button) {
         button = strip.ownerDocument.createXULElement("toolbarbutton");
@@ -45,9 +45,7 @@ export function startWorkspaceQuickAccess(strip) {
         button.dataset.url = url.href;
         button.setAttribute(
           "image",
-          l10nId
-            ? "chrome://global/skin/icons/settings.svg"
-            : `page-icon:${url.href}`
+          image ?? `page-icon:${url.href}`
         );
       }
 
@@ -78,7 +76,16 @@ export function startWorkspaceQuickAccess(strip) {
       entries.push({
         guid: "peak-settings",
         l10nId: "tabbrowser-workspace-settings",
+        image: "chrome://global/skin/icons/settings.svg",
         url: new URL("http://127.0.0.1:3800/"),
+      });
+    }
+    if (Services.env.exists("PEAK_TERMINAL_SESSION_FILE")) {
+      entries.push({
+        guid: "peak-terminal",
+        l10nId: "tabbrowser-workspace-terminal",
+        image: "chrome://devtools/skin/images/command-console.svg",
+        url: new URL("http://127.0.0.2:3801/terminal/"),
       });
     }
     if (folderGuid) {
