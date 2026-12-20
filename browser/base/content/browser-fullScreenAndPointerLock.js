@@ -1177,6 +1177,12 @@ var FullScreen = {
     if (this._isChromeCollapsed) {
       return;
     }
+    if (
+      BrowserHandler.kiosk &&
+      Services.env.exists("PEAK_DESKTOP_SESSION_FILE")
+    ) {
+      return;
+    }
     // showNavToolbox() returns early for a kiosk window, so toolbars left up
     // stay up for good. From lockdown level 1 the pref is therefore ignored.
     // It is off by default on macOS, where honoring it would leave the tab

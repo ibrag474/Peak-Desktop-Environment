@@ -223,6 +223,7 @@ BrowserGlue.prototype = {
         this._openPreferences("privacy-permissions").catch(console.error);
         break;
       case "final-ui-startup":
+        this._startPeakDesktopSession();
         this._beforeUIStartup();
         break;
       case "browser-delayed-startup-finished":
@@ -694,6 +695,45 @@ BrowserGlue.prototype = {
   _firstWindowTelemetry(aWindow) {
     let scaling = aWindow.devicePixelRatio * 100;
     Glean.gfxDisplay.scaling.accumulateSingleSample(scaling);
+  },
+
+  _startPeakDesktopSession() {
+    const path = Services.env.get("PEAK_DESKTOP_SESSION_FILE");
+    if (!path) {
+      return;
+    }
+
+    const origin = "http://127.0.0.1:3800";
+    const credential = IOUtils.read(path, { maxBytes: 44 })
+      .then(
+        async bytes => {
+          await IOUtils.remove(path);
+          const token = new TextDecoder().decode(bytes).trim();
+          return /^[\w-]{43}$/.test(token) ? token : null;
+        },
+        () => null
+      )
+      .catch(() => null);
+    const authorize = subject => {
+      const channel = subject.QueryInterface(Ci.nsIHttpChannel);
+      if (
+        channel.URI.spec !== `${origin}/api/v1/session` ||
+        channel.requestMethod !== "POST" ||
+        channel.loadInfo.loadingPrincipal?.originNoSuffix !== origin
+      ) {
+        return;
+      }
+      channel.suspend();
+      credential
+        .then(token => {
+          if (token) {
+            channel.setRequestHeader("X-Peak-Desktop-Session", token, false);
+          }
+        })
+        .finally(() => channel.resume())
+        .catch(console.error);
+    };
+    Services.obs.addObserver(authorize, "http-on-modify-request");
   },
 
   // the first browser window has finished initializing

@@ -52,6 +52,10 @@ tabbrowser-workspace-restore-window =
 tabbrowser-workspace-quick-access =
     .aria-label = Quick access bookmarks
 
+tabbrowser-workspace-settings =
+    .aria-label = Settings
+    .tooltiptext = Settings
+
 ## Tooltips for tab audio control
 ## Variables:
 ##   $tabCount (Number): The number of tabs that will be affected.

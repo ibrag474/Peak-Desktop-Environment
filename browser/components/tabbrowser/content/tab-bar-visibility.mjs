@@ -24,7 +24,10 @@ export const TabBarVisibility = {
     let hasSingleTab = !gBrowser || gBrowser.visibleTabs.length == 1;
 
     // Hide the strip for kiosk mode and single-tab popups, taskbar tabs, and mini windows.
-    let hideTabsToolbar = hasWorkspace ? BrowserHandler.kiosk : hasSingleTab;
+    let hideTabsToolbar = hasWorkspace
+      ? BrowserHandler.kiosk &&
+        !Services.env.exists("PEAK_DESKTOP_SESSION_FILE")
+      : hasSingleTab;
 
     // We only want a non-customized titlebar for popups. It should not be the
     // case, but if a popup window contains more than one tab we re-enable

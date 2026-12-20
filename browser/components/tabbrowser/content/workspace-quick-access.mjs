@@ -22,7 +22,7 @@ export function startWorkspaceQuickAccess(strip) {
       Array.from(strip.children, button => [button.dataset.guid, button])
     );
     let next = strip.firstElementChild;
-    for (const { guid, title, url } of entries) {
+    for (const { guid, title, url, l10nId } of entries) {
       let button = buttons.get(guid);
       if (!button) {
         button = strip.ownerDocument.createXULElement("toolbarbutton");
@@ -34,12 +34,21 @@ export function startWorkspaceQuickAccess(strip) {
         strip.moveBefore(button, next);
       }
 
-      const label = title || url.href;
-      button.setAttribute("tooltiptext", label);
-      button.setAttribute("aria-label", label);
+      if (l10nId) {
+        strip.ownerDocument.l10n.setAttributes(button, l10nId);
+      } else {
+        const label = title || url.href;
+        button.setAttribute("tooltiptext", label);
+        button.setAttribute("aria-label", label);
+      }
       if (button.dataset.url !== url.href) {
         button.dataset.url = url.href;
-        button.setAttribute("image", `page-icon:${url.href}`);
+        button.setAttribute(
+          "image",
+          l10nId
+            ? "chrome://global/skin/icons/settings.svg"
+            : `page-icon:${url.href}`
+        );
       }
 
       next = button.nextElementSibling;
@@ -65,6 +74,13 @@ export function startWorkspaceQuickAccess(strip) {
     folderGuid = folder?.guid ?? null;
 
     const entries = [];
+    if (Services.env.exists("PEAK_DESKTOP_SESSION_FILE")) {
+      entries.push({
+        guid: "peak-settings",
+        l10nId: "tabbrowser-workspace-settings",
+        url: new URL("http://127.0.0.1:3800/"),
+      });
+    }
     if (folderGuid) {
       await bookmarks.fetch({ parentGuid: folderGuid }, item => {
         if (item.url?.protocol === "http:" || item.url?.protocol === "https:") {
