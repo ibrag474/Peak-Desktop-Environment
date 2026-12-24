@@ -125,6 +125,8 @@ FINAL_TARGET_FILES.actors += [
     "PageInfoPreviewChild.sys.mjs",
     "PageStyleChild.sys.mjs",
     "PageStyleParent.sys.mjs",
+    "PeakAppChild.sys.mjs",
+    "PeakAppParent.sys.mjs",
     "PluginChild.sys.mjs",
     "PluginParent.sys.mjs",
     "PointerLockChild.sys.mjs",

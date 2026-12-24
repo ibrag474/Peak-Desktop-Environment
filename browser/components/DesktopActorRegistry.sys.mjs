@@ -79,6 +79,21 @@ let JSPROCESSACTORS = {
  * available at https://firefox-source-docs.mozilla.org/dom/ipc/jsactors.html
  */
 let JSWINDOWACTORS = {
+  PeakApp: {
+    parent: {
+      esModuleURI: "resource:///actors/PeakAppParent.sys.mjs",
+    },
+    child: {
+      esModuleURI: "resource:///actors/PeakAppChild.sys.mjs",
+      events: {
+        "PeakApp:Close": { wantUntrusted: true },
+      },
+    },
+    matches: ["http://127.0.0.1/*", "http://127.0.0.2/*"],
+    messageManagerGroups: ["browsers"],
+    safeForUntrustedWebProcess: true,
+  },
+
   Megalist: {
     parent: {
       esModuleURI: "resource://gre/actors/MegalistParent.sys.mjs",

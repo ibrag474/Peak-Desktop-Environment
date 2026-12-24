@@ -1,4 +1,12 @@
 # Global instructions
+
+## Investigation requests
+
+When the user asks to investigate, treat the task as read-only unless they also
+explicitly ask for changes. Inspect the available evidence and report findings,
+verification limits, and any proposed fix. Do not edit repository files or apply
+a fix without that explicit request.
+
 Limit the amount of comments you put in the code to a strict minimum. You should almost never add comments, except sometimes on non-trivial code, function definitions if the arguments aren't self-explanatory, and class definitions and their members.
 
 Do not remove existing comments unless they are directly related to what you are changing.
